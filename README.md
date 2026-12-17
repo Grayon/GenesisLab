@@ -1,0 +1,221 @@
+# 创世实验台 · Genesis Lab
+
+![创世实验台 · Genesis Lab，彩虹和星轨环绕桌面上的微缩岛屿](docs/submission/cover_landscape_1920x1080.png)
+
+**PICO Space Program 2026 · M8**　[评委速测与中英申报文案](docs/submission/SUBMISSION_FORM.md) · [原始截图与宣传图](docs/submission/) · [设计文档](docs/DESIGN.md) · [MIT](LICENSE)
+
+在桌上放下一滴水，让它铺成海。再把泥土和土合成岛屿，送入海中。等到村落亮起灯、星轨越过桌沿，你亲手搭起的世界就有了一片天空。
+
+*Genesis Lab is a tabletop mixed reality sandbox for PICO. Combine four starting elements, raise an island from the sea, and watch a village grow beneath a sky you made.*
+
+**40 种元素 · 60 条配方（36 条主配方 + 24 条替代配方）· 8 个阶段（0 → 7）· 15 处额外风景**
+
+## 第一次造岛 · First island
+
+1. 从前方台座或左侧图鉴取出**水**，点选水球，再点「投入世界」。空环里会出现海面。
+2. 再取**水**和**土**。抓起其中一颗，向另一颗拖动，看到磁吸连线后松手，得到**泥土**。也可以依次点选两颗球。
+3. 另取一颗**土**，与泥土合成**岛屿**。把岛屿拖向世界核心，看到投入提示后松手，岛岸就会从海中升起。
+
+**想先看全程？** 点前方操作栏或右窗的「30s 演示」。引导演示（Guided Demo）在独立内存会话中走完八个阶段，停在星海终幕。点「退出演示」或终幕的「回到实验台」，即可恢复演示前的台面与存档。
+
+## 空间玩法 · Spatial play
+
+- **桌面微景。** 台座模型直径 67 cm，按 1.10× 展示，默认直径为 **73.7 cm**。双手捏住世界核心并拉开或合拢，可调整大小。也可以打开右窗「控制」，切换 **0.8× / 1.0× / 1.3×** 预设，调整高度和远近。1.0× 对应默认展示尺寸。
+- **抓取与点选。** `detectSpatialDragGesture` 驱动单手 3D 拖动，磁吸连线预告合成对象，松手提交。组合无效时球会弹回。单指针可依次点选两球合成，也可选中一球后点「投入世界」。
+- **三窗联动。** Celestial Alchemist Dark Glass 界面采用 **100% SpatialUI** 和 `PicoTheme`，不使用 `androidx.compose.material*`。左窗图鉴可反复取出已发现的元素，中上图谱指向下一阶段，右窗手记保留最近 20 次成功合成。「神谕」可逐步揭示意象、第一味原料和完整配方。点操作栏「窗口」可恢复三窗。
+
+台面最多容纳 8 颗球。每次成功合成会消耗两个实例，同种配方也要取两颗。「清空台面」只移走球，「重置进度」需要二次确认。
+
+## 三档合成特效 · Synthesis effects
+
+按元素划分三档视觉反馈。合成时立即播放特效，把对应元素投入世界后才会推进主线或点亮风景。
+
+| 档位 | 元素数 | 可以尝试的效果 |
+| --- | ---: | --- |
+| 轻量反馈 · Subtle | 20 | 普通组合在合成点给出短促反馈，方便连续试配 |
+| 标志演出 · Iconic | 11 | 火 + 土 → 熔岩，碎片迸发，金色光柱从台座升起 |
+| 天气与天象 · Weather & celestial | 9 | 雷电从上方击向桌面，高饱和彩虹跨过岛屿。雨、雪、风暴、阳光迸发和短暂星光将效果延伸到房间 |
+
+| [雷电 · Lightning](docs/submission/screenshot_03_lightning_strike.png) | [彩虹 · Rainbow](docs/submission/screenshot_02_rainbow_island.png) |
+| --- | --- |
+| ![从空中劈向台座的分叉闪电](docs/submission/screenshot_03_lightning_strike.png) | ![横跨岛屿的彩虹](docs/submission/screenshot_02_rainbow_island.png) |
+| 水 + 火 → 蒸汽，蒸汽 + 风 → 云，云 + 火 → 雷电。**18 段主干、5 条分叉**组成 3D 闪电，配合程序合成的 `sfx_thunder.wav` | 火 + 火 → 星辰，星辰 + 火 → 太阳，云 + 太阳 → 彩虹。云若已用掉，可从图鉴复取。彩虹以微景为中心，造岛后更容易看清落点 |
+
+## 八阶段演化 · World evolution
+
+从初始空环到创世星海，主线用到 12 次合成和 7 次投入。阶段编号为 **0 → 7**，图谱显示 **1/8 → 8/8**。按表中顺序投入，所需旧原料可从图鉴再次取出。
+
+| 阶段 | 世界 | 新用到的主配方 | 投入 | 可见变化 |
+| --- | --- | --- | --- | --- |
+| 0（1/8） | 空 · 初始空环 | 初始拥有水、火、土、风 | — | 空环亮起 |
+| 1（2/8） | 海 · 沧海初生 | 直接取水 | 水 | 海面铺开，涟漪荡漾 |
+| 2（3/8） | 岛 · 岛屿升起 | 水 + 土 → 泥土<br>泥土 + 土 → 岛屿 | 岛屿 | 岩岸从海面升起 |
+| 3（4/8） | 雨 · 云雨降临 | 水 + 火 → 蒸汽<br>蒸汽 + 风 → 云<br>云 + 水 → 雨 | 雨 | 云层聚拢，细雨落岛 |
+| 4（5/8） | 林 · 草木萌发 | 土 + 雨 → 植物 | 植物 | 树群长出，岛面转绿 |
+| 5（6/8） | 灵 · 万物苏醒 | 植物 + 水 → 生命 | 生命 | 灵鹿和飞鸟出现 |
+| 6（7/8） | 村 · 灯火人间 | 生命 + 土 → 旅者<br>旅者 + 岛屿 → 村落 | 村落 | 村屋亮灯，灯塔出现 |
+| 7（8/8） | 星 · 创世星海 | 火 + 火 → 星辰<br>星辰 + 星辰 → 星系<br>星系 + 村落 → 创世宇宙 | 创世宇宙 | 星幕展开，终幕字幕浮现 |
+
+**风景支线**从第一次投入水后开放。图鉴里的「★ 创世」标记主线元素，「✦ 风景」标记可改变海岛的元素。试试用两颗水合成海洋，再投入世界增强浪花。每种风景点亮一次，独立计入 15 项收集进度。
+
+**星海可以重访。** 点「回到实验台」会收起星幕，保留阶段 7（8/8）和所有发现。之后可继续合成、点亮风景，也可从「控制」选择「重播星海」。
+
+> 世界最初一无所有，直到你伸出了手。
+
+[初始工作台](docs/submission/screenshot_01_workbench.png) · [村落与码头](docs/submission/screenshot_04_village.png) · [星海终幕](docs/submission/screenshot_05_cosmic_finale.png)
+
+## 运行与测试 · Build and run
+
+项目使用 PICO Spatial SDK **6.3.4**、Kotlin **2.1.20**、Android Gradle Plugin **8.13.2** 和 Gradle Wrapper **8.13**。应用包名为 `com.genesislab.spatial`，仅打包 `arm64-v8a`，编译、最低和目标 Android API 均为 **35**。
+
+### 准备构建机 · Build host
+
+- 本地使用 Bash、SSH 和 rsync，在 PICO CLI 中选好兼容的 PICO 设备或模拟器。构建与 JVM 单测由 Linux DevBox 执行。
+- 构建机安装 JDK 17、Android SDK Platform 35 和 Android SDK Build-Tools，保证能访问 [项目配置的依赖仓库](settings.gradle.kts)。
+- 在构建机的登录 Shell 中设置 `JAVA_HOME` 和 `ANDROID_HOME`。若只设置了 `ANDROID_SDK_ROOT`，[构建脚本](scripts/build-devbox.sh) 也会读取该路径。默认在构建机的 `$HOME/.cache/genesislab-build` 中同步和构建，脚本会写入远端 `local.properties`。
+- 将下面两个占位符换成自己的主机别名和**专用同步目录**。脚本使用 `rsync --delete`，会删除目标目录内本地没有的非排除文件。不要指向共享目录或唯一工作副本。
+
+```bash
+export DEVBOX_HOST='<devbox-host>'
+export REMOTE_DIR='<absolute-path-to-dedicated-build-directory>'
+
+bash scripts/build-devbox.sh :app:testDebugUnitTest
+bash scripts/build-devbox.sh :app:assembleDebug
+```
+
+### 本地安装与复测 · Local smoke test
+
+macOS 端负责编辑、安装、调试和素材检查。Gradle 构建和 JVM 测试留在 DevBox。已构建的调试包会同步到 `dist/app-debug.apk`。在本地仓库根目录执行以下命令，使用 PICO CLI 当前选定的目标。
+
+```bash
+pico-cli app install dist/app-debug.apk --replace --grant-permissions
+pico-cli app launch com.genesislab.spatial
+```
+
+也可运行 `bash scripts/deploy-emulator.sh`，一次完成远端 Debug 构建、本地安装和启动。复测时先运行「30s 演示」，退出后检查原进度，再按上文分别试一次点选、拖拽和缩放。JVM 测试覆盖配方图、状态与提示、演示、存档和特效分档。
+
+### Release 签名与校验
+
+[应用配置](app/build.gradle.kts) 当前为 `versionName = "V1.0.0"`、`versionCode = 1`。Release 保持 `isMinifyEnabled = false`，避免未经验证的压缩规则影响 JNI 和反射。`usdz`、`glb`、`gltf`、`bundle`、`wav`、`ogg` 均列入 `androidResources.noCompress`。
+
+正式签名需要在 **DevBox 执行 Gradle 的登录 Shell** 中安全注入以下四项。构建脚本不会自动转发本机的同名变量。密钥库请放在 Git 仓库和远端同步目录之外。
+
+| 变量 | 内容 |
+| --- | --- |
+| `GENESIS_KEYSTORE_PATH` | DevBox 上密钥库的绝对路径 |
+| `GENESIS_KEYSTORE_PASSWORD` | 密钥库密码 |
+| `GENESIS_KEY_ALIAS` | 发布密钥别名 |
+| `GENESIS_KEY_PASSWORD` | 发布密钥密码 |
+
+四项都未设置时，Release 使用 Debug 证书签名，仅用于安装预览。只要设置了任一项，就必须全部非空，否则配置会报错。**提交前务必核对发布证书指纹**。调试签名不能用于正式提交，不同签名的 APK 也无法直接覆盖安装。
+
+```bash
+# 先检查 Release 单测与运行时依赖树，确认没有 androidx.compose.material* 依赖
+bash scripts/build-devbox.sh :app:testReleaseUnitTest
+bash scripts/build-devbox.sh ':app:dependencies --configuration releaseRuntimeClasspath'
+
+# 从本机发起远端构建，脚本将 Release 输出同步到本地 dist/
+bash scripts/build-devbox.sh :app:assembleRelease
+shasum -a 256 dist/app-release.apk
+```
+
+在 Android SDK Build-Tools 的 `apksigner` 已加入 PATH 的构建机上，从远端项目根目录验证签名。将证书 SHA-256 指纹与项目发布证书比对，另行保存上面生成的 APK 文件 SHA-256。
+
+```bash
+apksigner verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
+```
+
+## 架构总览 · Architecture
+
+```text
+app/src/
+├── main/
+│   ├── AndroidManifest.xml                  Mixed Stage 与启动入口
+│   ├── java/com/genesislab/spatial/
+│   │   ├── Main.kt                          场景和三窗注册
+│   │   ├── platform/                        应用与 Activity 生命周期
+│   │   ├── content/                         HomeStage 和 windows/ 三窗界面
+│   │   ├── core/                            GenesisRuntime、DemoDirector
+│   │   │   ├── alchemy/                     GameStore、RecipeCatalog、HintEngine
+│   │   │   ├── json/、model/                 数据解析与状态模型
+│   │   │   └── persistence/                 本地存档及备份
+│   │   ├── spatial/                         ECS、微景、合成、闪电和房间天气
+│   │   └── audio/                           GenesisAudioEngine
+│   ├── assets/                              data/、models/、audio/
+│   └── res/                                 分层启动图标与资源
+└── test/java/com/genesislab/spatial/        JVM 单元测试
+scripts/                                     DevBox 构建和本地部署
+tools/                                       程序化资产与提交素材脚本
+docs/submission/                             双语表单、图标、封面、海报和五张截图
+```
+
+| 层 | 入口与职责 |
+| --- | --- |
+| 空间容器 | [Main.kt](app/src/main/java/com/genesislab/spatial/Main.kt) 用 `DefaultStage` 承载无界 MR 实验台，注册三个独立的 Planar `WindowContainer`。全部 2D 界面使用 SpatialUI 和 `PicoTheme` |
+| 三窗联动 | [左窗图鉴](app/src/main/java/com/genesislab/spatial/content/windows/CodexWindow.kt)和[右窗手记、神谕与控制](app/src/main/java/com/genesislab/spatial/content/windows/LogWindow.kt)各为 360 × 420 dp。[中上图谱](app/src/main/java/com/genesislab/spatial/content/windows/GraphWindow.kt)为 480 × 188 dp，也是左右窗的定位基准 |
+| 规则与会话 | [GameStore](app/src/main/java/com/genesislab/spatial/core/alchemy/GameStore.kt) 是游戏状态的单一写入者。场景和窗口提交命令、订阅不可变的 `GameSnapshot`。手势和控制页共用 `ui.deskScale` |
+| 实时场景 | [HomeStage](app/src/main/java/com/genesislab/spatial/content/HomeStage.kt) 在 `SpatialView` 初始化时挂载场景。[GenesisEcsSystem](app/src/main/java/com/genesislab/spatial/spatial/GenesisEcsSystem.kt) 在主线程逐帧更新吸附、合成特效和微缩世界 |
+| 资源账本 | [SceneResourceRegistry](app/src/main/java/com/genesislab/spatial/spatial/SceneResourceRegistry.kt) 按场景复用网格、材质和碰撞形状。场景关闭时取消订阅与任务、注销系统、销毁实体并释放自有资源 |
+| 本地进度 | [SaveRepository](app/src/main/java/com/genesislab/spatial/core/persistence/SaveRepository.kt) 保存发现、里程碑、风景和手记，主档损坏时尝试备份。冷启动后可从图鉴重新取球 |
+
+## 数据驱动合成 · Recipe graph
+
+[元素与配方 JSON](app/src/main/assets/data/elements_recipes.json) 包含 4 个基础元素和 36 个可合成元素。36 条主配方覆盖全图，24 条替代配方提供其他路径。键由两个原料 ID 排序得到，水 + 土与土 + 水等价。8 条同种配方都需要两个不同的球实例。
+
+[RecipeCatalog](app/src/main/java/com/genesislab/spatial/core/alchemy/RecipeCatalog.kt) 在加载时检查引用、无序键唯一性、可达性和环路。前 12 条主配方按顺序可以解锁全部主线元素，供演示使用。[HintEngine](app/src/main/java/com/genesislab/spatial/core/alchemy/HintEngine.kt) 从目标反向逐层查找，优先推荐原料已知、产物尚未发现的近邻配方。
+
+### 示例扩展 · Add an element
+
+下面的「雾」是扩展示例，未计入当前 40 种元素。把对象追加到 `elements`，再把 `["steam", "ice", "mist"]` 追加到 `primary` 末尾，保留前 12 条的顺序。
+
+```json
+{
+  "id": "mist",
+  "nameZh": "雾",
+  "nameEn": "Mist",
+  "tier": 1,
+  "category": "nature",
+  "primaryColor": "#B0D8EE",
+  "accentColor": "#E4F6FF",
+  "emissive": false,
+  "modelKey": "orb_mist",
+  "descriptionZh": "一层轻纱，藏起了远岸。",
+  "hintClueZh": "让升腾的暖意碰一碰冬日的棱角。",
+  "bonusWorldEffect": null
+}
+```
+
+1. **检查数据约束。** ID 使用小写字母开头，后续可含数字和下划线。层级 0–4 分别对应 `base`、`nature`、`ecology`、`life`、`cosmos`。颜色采用大写 `#RRGGBB`，描述不超过 24 个字符。示例复用已有模型。若新增风景效果，还要在 `MicroWorld` 实现表现，并在图鉴补上风景名称。
+2. **同步更新数量校验。** 为新增元素指定特效档位，更新对应分档测试。 将 `RecipeCatalog.validate()` 的元素数和主配方数改为 41 和 37。[RecipeCatalogTest](app/src/test/java/com/genesislab/spatial/RecipeCatalogTest.kt) 中的分类数量改为 `[4, 11, 10, 8, 8]`，元素数、主配方数和配方总数分别改为 41、37 和 61。含同种组合的无序对从 820 增至 861，命中数从 60 增至 61。[GameStoreAndHintTest](app/src/test/java/com/genesislab/spatial/GameStoreAndHintTest.kt) 的神谕遍历改为 37 次发现加 7 次投入。
+3. **重新生成并验证。** 运行 `python3 tools/generate_models.py` 更新模型元数据，再运行 `bash scripts/build-devbox.sh :app:testDebugUnitTest`。确认主配方图和完整图都能从四个基础元素到达全部元素，拓扑检查无环，演示、神谕和存档测试通过。
+
+修改已有 ID 或配方时要考虑旧存档。加载器会核对 `contentVersion` 和历史配方，版本不匹配的存档无法直接恢复。
+
+## 程序化资产 · Procedural assets
+
+模型、音效和图标均由仓库内的 Python 标准库脚本生成，无需下载第三方模型、音频采样或图标素材。生成结果随仓库提供，正常构建可直接使用。以下命令会重新写入对应资源。
+
+| 在仓库根目录执行 | 生成内容 | 自检 |
+| --- | --- | --- |
+| `python3 tools/generate_models.py` | 42 个 GLB，覆盖元素造型、台座、海岛和星幕。尺寸以米为单位，模型清单见 [manifest.json](app/src/main/assets/models/manifest.json) | 模型键覆盖、三角形方向、法线和地形接触点 |
+| `python3 tools/generate_models_realistic.py` | 独立生成 42 个写实微缩模型和清单，默认写入 `tools/realistic_models/`，不替换应用内模型 | PBR 材质、内嵌纹理、面数与地表接触点 |
+| `python3 tools/generate_audio.py` | 9 个 44.1 kHz 单声道 PCM16 WAV，含雷声，用振荡器、噪声、包络与回声合成，由 `SoundPool` 播放 | 回读采样、声道、峰值和首尾静音 |
+| `python3 tools/generate_icon.py` | 1024 × 1024 的星盘背景、浮岛晶石前景及各层 SDF，另含平面启动图标 | PNG 数据、尺寸与距离场遮罩 |
+
+## 提交素材 · Submission pack
+
+[双语表单与上传清单](docs/submission/SUBMISSION_FORM.md) 可直接用于填写比赛资料。图标沿用启动图，横版封面与竖版海报使用游戏截图合成。五张展示截图保留 Vulkan 原图。已有素材可用 Python 3 标准库直接检查。
+
+```bash
+python3 tools/generate_submission_assets.py --check
+```
+
+如需重做宣传图，在装有 Swift 命令行工具的 macOS 上，将 `--source-dir` 指向包含六张原始截图的目录。脚本通过 Core Graphics 和 Core Text 排版，不依赖 Pillow。源文件名见[素材清单](docs/submission/SUBMISSION_FORM.md#assets)。
+
+```bash
+python3 tools/generate_submission_assets.py --source-dir /path/to/vulkan-captures
+```
+
+## 许可 · License
+
+Copyright (c) 2026 Grayon. Released under the [MIT License](LICENSE).

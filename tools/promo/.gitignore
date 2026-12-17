@@ -1,0 +1,4 @@
+.work/
+raw_*.mp4
+promo_audio.wav
+__pycache__/
