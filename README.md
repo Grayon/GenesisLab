@@ -1,8 +1,13 @@
 # 创世实验台 · Genesis Lab
 
+![PICO Spatial SDK 6.3.4](https://img.shields.io/badge/PICO_Spatial_SDK-6.3.4-0EA5E9)
+![Kotlin 2.1.20](https://img.shields.io/badge/Kotlin-2.1.20-7F52FF)
+![Android API 35](https://img.shields.io/badge/Android-API_35_(arm64--v8a)-3DDC84)
+![License: MIT](https://img.shields.io/badge/License-MIT-green)
+
 ![创世实验台 · Genesis Lab，彩虹和星轨环绕桌面上的微缩岛屿](docs/submission/cover_landscape_1920x1080.png)
 
-**PICO Space Program 2026 · M8**　[评委速测与中英申报文案](docs/submission/SUBMISSION_FORM.md) · [原始截图与宣传图](docs/submission/) · [设计文档](docs/DESIGN.md) · [MIT](LICENSE)
+**PICO Space Program 2026 参赛开源作品 · M8**　[评委速测与中英申报文案](docs/submission/SUBMISSION_FORM.md) · [设计文档](docs/DESIGN.md) · [二次开发指南](CONTRIBUTING.md) · [第三方声明](THIRD_PARTY_NOTICES.md) · [MIT](LICENSE)
 
 在桌上放下一滴水，让它铺成海。再把泥土和土合成岛屿，送入海中。等到村落亮起灯、星轨越过桌沿，你亲手搭起的世界就有了一片天空。
 
@@ -66,9 +71,30 @@
 
 ## 运行与测试 · Build and run
 
-项目使用 PICO Spatial SDK **6.3.4**、Kotlin **2.1.20**、Android Gradle Plugin **8.13.2** 和 Gradle Wrapper **8.13**。应用包名为 `com.genesislab.spatial`，仅打包 `arm64-v8a`，编译、最低和目标 Android API 均为 **35**。
+项目使用 PICO Spatial SDK **6.3.4**、Kotlin **2.1.20**、Android Gradle Plugin **8.13.2** 和 Gradle Wrapper **8.13**。应用包名为 `com.genesislab.spatial`，仅打包 `arm64-v8a`，编译、最低和目标 Android API 均为 **35**。应用 **100% 离线运行**，不依赖云端 API Key 或外部资产下载。
 
-### 准备构建机 · Build host
+### 标准本地构建 · Standard local build（推荐开源二次开发使用）
+
+在任意已安装 **JDK 17** 与 **Android SDK 35**（Platform 35 + Build-Tools 35.x）的 macOS / Linux / Windows 机器上，可直接通过标准 Gradle Wrapper 完成单测与打包：
+
+```bash
+# 1. 配置 Android SDK 路径（或设置 ANDROID_HOME 环境变量）
+printf "sdk.dir=%s\n" "${ANDROID_HOME}" > local.properties
+
+# 2. 运行 JVM 单元测试（配方拓扑、状态机、神谕、演示与存档）
+./gradlew :app:testDebugUnitTest
+
+# 3. 构建 Debug APK（产物位于 app/build/outputs/apk/debug/app-debug.apk）
+./gradlew :app:assembleDebug
+
+# 4. 安装并启动到已连接的 PICO 设备或模拟器
+pico-cli app install app/build/outputs/apk/debug/app-debug.apk --replace --grant-permissions
+pico-cli app launch com.genesislab.spatial
+```
+
+### 可选：远端 Linux 构建机工作流 · Remote DevBox build（作者开发环境）
+
+如果本地机器（例如轻薄 macOS）未安装 Android SDK，也可复用仓库附带的远端同步构建脚本：
 
 - 本地使用 Bash、SSH 和 rsync，在 PICO CLI 中选好兼容的 PICO 设备或模拟器。构建与 JVM 单测由 Linux DevBox 执行。
 - 构建机安装 JDK 17、Android SDK Platform 35 和 Android SDK Build-Tools，保证能访问 [项目配置的依赖仓库](settings.gradle.kts)。
@@ -187,7 +213,7 @@ docs/submission/                             双语表单、图标、封面、�
 
 1. **检查数据约束。** ID 使用小写字母开头，后续可含数字和下划线。层级 0–4 分别对应 `base`、`nature`、`ecology`、`life`、`cosmos`。颜色采用大写 `#RRGGBB`，描述不超过 24 个字符。示例复用已有模型。若新增风景效果，还要在 `MicroWorld` 实现表现，并在图鉴补上风景名称。
 2. **同步更新数量校验。** 为新增元素指定特效档位，更新对应分档测试。 将 `RecipeCatalog.validate()` 的元素数和主配方数改为 41 和 37。[RecipeCatalogTest](app/src/test/java/com/genesislab/spatial/RecipeCatalogTest.kt) 中的分类数量改为 `[4, 11, 10, 8, 8]`，元素数、主配方数和配方总数分别改为 41、37 和 61。含同种组合的无序对从 820 增至 861，命中数从 60 增至 61。[GameStoreAndHintTest](app/src/test/java/com/genesislab/spatial/GameStoreAndHintTest.kt) 的神谕遍历改为 37 次发现加 7 次投入。
-3. **重新生成并验证。** 运行 `python3 tools/generate_models.py` 更新模型元数据，再运行 `bash scripts/build-devbox.sh :app:testDebugUnitTest`。确认主配方图和完整图都能从四个基础元素到达全部元素，拓扑检查无环，演示、神谕和存档测试通过。
+3. **重新生成并验证。** 运行 `python3 tools/generate_models.py` 更新模型元数据，再运行 `./gradlew :app:testDebugUnitTest`（或 `bash scripts/build-devbox.sh :app:testDebugUnitTest`）。确认主配方图和完整图都能从四个基础元素到达全部元素，拓扑检查无环，演示、神谕和存档测试通过。
 
 修改已有 ID 或配方时要考虑旧存档。加载器会核对 `contentVersion` 和历史配方，版本不匹配的存档无法直接恢复。
 
@@ -218,4 +244,4 @@ python3 tools/generate_submission_assets.py --source-dir /path/to/vulkan-capture
 
 ## 许可 · License
 
-Copyright (c) 2026 Grayon. Released under the [MIT License](LICENSE).
+Copyright (c) 2026 Grayon. Released under the [MIT License](LICENSE). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for SDK and dependency notices, and [CONTRIBUTING.md](CONTRIBUTING.md) for secondary development guidelines.

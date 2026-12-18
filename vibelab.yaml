@@ -49,7 +49,7 @@ version:
 
 build:
   repo_url: "https://github.com/Grayon/GenesisLab"
-  repo_visibility: "private"
+  repo_visibility: "public"
   tech_stack: "android_spatial"
   ai_tool: "Codex CLI"
   ai_model: "GPT-6.3-Astra"
