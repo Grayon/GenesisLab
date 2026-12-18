@@ -249,7 +249,7 @@ docs/submission/                             双语表单、图标、封面、�
 
 [元素与配方 JSON](app/src/main/assets/data/elements_recipes.json) 包含 4 个基础元素和 36 个可合成元素。36 条主配方覆盖全图，24 条替代配方提供其他路径。键由两个原料 ID 排序得到，水 + 土与土 + 水等价。8 条同种配方都需要两个不同的球实例。
 
-[RecipeCatalog](app/src/main/java/com/genesislab/spatial/core/alchemy/RecipeCatalog.kt) 在加载时检查引用、无序键唯一性、可达性和环路。前 12 条主配方按顺序可以解锁全部主线元素，供演示使用。[HintEngine](app/src/main/java/com/genesislab/spatial/core/alchemy/HintEngine.kt) 从目标反向逐层查找，优先推荐原料已知、产物尚未发现的近邻配方。更多扩展规范见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+[RecipeCatalog](app/src/main/java/com/genesislab/spatial/core/alchemy/RecipeCatalog.kt) 在加载时检查引用、无序键唯一性、可达性和环路。前 12 条主配方按顺序可以解锁全部主线元素，供演示使用。[HintEngine](app/src/main/java/com/genesislab/spatial/core/alchemy/HintEngine.kt) 从目标反向逐层查找，优先推荐原料已知、产物尚未发现的近邻配方。关于**新增元素、配方、额外风景、世界演化阶段（关卡）、房间天象与独立主题番外改造**的完整步骤，请参阅 **[EXTENDING.md](EXTENDING.md)**，贡献与 PR 规范见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ### 示例扩展 · Add an element
 

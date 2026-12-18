@@ -24,9 +24,9 @@ pico-cli app launch com.genesislab.spatial
 
 ## 2. 二次开发扩展入口
 
-本项目采用数据驱动与模块化架构，最常见的 4 类扩展点如下：
+本项目采用数据驱动与模块化架构，完整的新增**元素 / 配方 / 额外风景 / 世界演化阶段（关卡）/ 房间天象与独立主题改造**步骤请直接查阅 **[EXTENDING.md](EXTENDING.md)**。常见入口速览：
 
-1. **新增元素与配方**：编辑 `app/src/main/assets/data/elements_recipes.json`，详细步骤与校验约束见 [README.md — 示例扩展](README.md#示例扩展--add-an-element)。
+1. **新增元素与配方**：编辑 `app/src/main/assets/data/elements_recipes.json`，详细字段、图论约束与单测清单见 [EXTENDING.md](EXTENDING.md) 与 [README.md — 示例扩展](README.md#示例扩展--add-an-element)。
 2. **新增或替换 3D 模型与音效**：
    - 修改 `tools/generate_models.py` 后运行 `python3 tools/generate_models.py` 重新生成 42 个 GLB 与 `manifest.json`；
    - 修改 `tools/generate_audio.py` 后运行 `python3 tools/generate_audio.py` 重新合成 WAV 音效；
