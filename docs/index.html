@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>创世实验台 · Genesis Lab — PICO OS 6 桌台微缩创世 MR 沙盒</title>
+  <meta name="description" content="把一座从零诞生的微缩宇宙，放在你的桌面上。PICO Space Program 2026 开源参赛作品：40 种元素、60 条创世配方、8 阶段演化与 15 处额外风景，100% PICO Spatial SDK 6.3.4 原生打造。">
+  <meta property="og:title" content="创世实验台 · Genesis Lab — PICO Space Program 2026">
+  <meta property="og:description" content="世界最初一无所有，直到你伸出了手。在浏览器中亲手试玩桌面迷你创世炼金台，见证从空环、海岛、天雷彩虹到创世星海的演化。">
+  <meta property="og:image" content="https://grayon.github.io/GenesisLab/submission/cover_landscape_1920x1080.png">
+  <meta property="og:type" content="website">
+  <link rel="icon" type="image/png" href="./submission/icon_1024x1024.png">
+  <link rel="stylesheet" href="./pages/styles.css">
+</head>
+<body>
+  <canvas id="ambient-stars" aria-hidden="true"></canvas>
+
+  <div class="page-shell">
+    <!-- Shared Trilogy Cross-Navigation Bar -->
+    <header class="trilogy-bar">
+      <div class="container trilogy-inner">
+        <div class="trilogy-brand">
+          <span class="trilogy-dot" aria-hidden="true"></span>
+          <span data-zh="Grayon × PICO Space Program 2026 三部曲" data-en="Grayon × PICO Space Program 2026 Trilogy">Grayon × PICO Space Program 2026 三部曲</span>
+        </div>
+
+        <nav class="trilogy-links" aria-label="PICO Space Program Trilogy">
+          <a class="trilogy-link is-current" href="https://grayon.github.io/GenesisLab/" aria-current="page">
+            <span>✦</span>
+            <span data-zh="创世实验台 · Genesis Lab" data-en="Genesis Lab">创世实验台 · Genesis Lab</span>
+          </a>
+          <a class="trilogy-link" href="https://grayon.github.io/EchoesOfB612/">
+            <span data-zh="B-612 信号 · Echoes of B-612" data-en="Echoes of B-612">B-612 信号 · Echoes of B-612</span>
+          </a>
+          <a class="trilogy-link" href="https://grayon.github.io/aetherwake/">
+            <span data-zh="逐鲸 · Aetherwake" data-en="Aetherwake">逐鲸 · Aetherwake</span>
+          </a>
+        </nav>
+
+        <div class="trilogy-actions">
+          <div class="nav-anchors">
+            <a href="#workbench" data-zh="炼金台" data-en="Workbench">炼金台</a>
+            <a href="#evolution" data-zh="演化" data-en="Evolution">演化</a>
+            <a href="#codex" data-zh="图鉴" data-en="Codex">图鉴</a>
+            <a href="#gallery" data-zh="实录" data-en="Gallery">实录</a>
+            <a href="#architecture" data-zh="架构" data-en="Architecture">架构</a>
+          </div>
+          <button type="button" class="lang-btn" id="btn-lang" aria-label="Switch language">EN</button>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <!-- Hero & Live Mini Genesis Workbench -->
+      <section class="hero" id="workbench">
+        <div class="container">
+          <div class="hero-top">
+            <div>
+              <div class="hero-eyebrow">
+                <img src="./submission/icon_1024x1024.png" alt="Genesis Lab 图标">
+                <span data-zh="PICO OS 6 混合现实原创作品 · 100% 离线开源" data-en="Native PICO OS 6 Mixed Reality · 100% Offline &amp; Open Source">PICO OS 6 混合现实原创作品 · 100% 离线开源</span>
+              </div>
+
+              <h1 class="hero-title">
+                <span data-zh="创世实验台" data-en="Genesis Lab">创世实验台</span>
+                <span class="hero-subtitle-en">GENESIS LAB · TABLETOP MR SANDBOX</span>
+              </h1>
+
+              <p class="hero-quote" data-zh="「世界最初一无所有，直到你伸出了手。」" data-en="“The world began with nothing—until you reached out your hand.”">「世界最初一无所有，直到你伸出了手。」</p>
+              <p class="hero-desc" data-zh="把一座 73.7 cm 悬浮星盘实验台摆在客厅桌面上，从「水、火、土、风」出发，亲手抓取、磁吸、合成万物——见证沧海初生、岛屿升起、天降雷电与七色彩虹，直至满屋繁星在四壁缓缓展开。" data-en="Place a 73.7 cm floating astrolabe pedestal on your table. Starting from Water, Fire, Earth &amp; Wind, pinch, magnetically fuse, and inject elements to watch oceans rise, islands emerge, lightning strike, and a starfield unfold across your room.">把一座 73.7 cm 悬浮星盘实验台摆在客厅桌面上，从「水、火、土、风」出发，亲手抓取、磁吸、合成万物——见证沧海初生、岛屿升起、天降雷电与七色彩虹，直至满屋繁星在四壁缓缓展开。</p>
+            </div>
+
+            <div class="hero-cta-box">
+              <div class="cta-row">
+                <button type="button" class="btn btn-gold" data-open-video="1">
+                  <span>▶</span>
+                  <span data-zh="观看 30s 1080p 宣传片" data-en="Watch 30s 1080p Promo">观看 30s 1080p 宣传片</span>
+                </button>
+                <a class="btn btn-primary" href="https://github.com/Grayon/GenesisLab/releases/download/v1.0.1/GenesisLab-V1.0.1-arm64-v8a.apk">
+                  <span>↓</span>
+                  <span data-zh="下载 V1.0.1 APK" data-en="Download V1.0.1 APK">下载 V1.0.1 APK</span>
+                </a>
+                <a class="btn" href="https://github.com/Grayon/GenesisLab" target="_blank" rel="noopener noreferrer">
+                  <span data-zh="GitHub 源码" data-en="GitHub Source">GitHub 源码</span>
+                </a>
+              </div>
+              <div class="hero-specs">
+                <span class="spec-chip">PICO Spatial SDK 6.3.4</span>
+                <span class="spec-chip">Kotlin 2.1.20</span>
+                <span class="spec-chip">40 Elements · 60 Recipes</span>
+                <span class="spec-chip">100% SpatialUI</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Signature Interactive Feature: Live Mini Genesis Workbench -->
+          <div class="workbench-frame" aria-label="Live Mini Genesis Workbench">
+            <div class="workbench-topbar">
+              <div class="wb-stage-title">
+                <span class="wb-stage-name" id="wb-stage-name">创世演化 · 初始空环</span>
+                <span class="pill pill-gold" id="wb-stage-pill">阶段 1 / 8</span>
+                <span class="pill pill-cyan" id="wb-discovered-pill">已发现 4 / 40</span>
+                <span class="pill" id="wb-scenery-pill">风景 0 / 15</span>
+              </div>
+              <div class="wb-controls">
+                <button type="button" class="btn btn-sm" id="btn-sound">🔇 音效 · 关</button>
+                <button type="button" class="btn btn-sm btn-primary" id="btn-demo">▶ 30s 自动创世演示</button>
+                <button type="button" class="btn btn-sm" id="btn-clear" data-zh="重置台面" data-en="Reset Orbs">重置台面</button>
+                <button type="button" class="btn btn-sm" id="btn-reset" data-zh="归零重来" data-en="Reset World">归零重来</button>
+              </div>
+            </div>
+
+            <div class="wb-body">
+              <div class="wb-canvas-wrap">
+                <canvas id="workbench-canvas" width="900" height="495"></canvas>
+                <div class="wb-canvas-footer">
+                  <div class="wb-tip">
+                    <span style="color:var(--gold);">✦</span>
+                    <span data-zh="拖拽或依次点选两颗元素球磁吸合成；拖向中央星盘投入微缩世界" data-en="Drag or click two orbs to fuse magnetically; drag onto the pedestal core to evolve the world">拖拽或依次点选两颗元素球磁吸合成；拖向中央星盘投入微缩世界</span>
+                  </div>
+                  <div class="wb-quick-combos">
+                    <button type="button" class="quick-chip" data-quick-a="water" data-quick-b="fire" data-zh="水+火→蒸汽" data-en="Water+Fire→Steam">水+火→蒸汽</button>
+                    <button type="button" class="quick-chip" data-quick-a="cloud" data-quick-b="fire" data-zh="⚡ 云+火→雷电" data-en="⚡ Cloud+Fire→Lightning">⚡ 云+火→雷电</button>
+                    <button type="button" class="quick-chip" data-quick-a="cloud" data-quick-b="sun" data-quick-inject="1" data-zh="🌈 云+太阳→彩虹" data-en="🌈 Cloud+Sun→Rainbow">🌈 云+太阳→彩虹</button>
+                    <button type="button" class="quick-chip" data-quick-a="island" data-quick-b="lava" data-quick-inject="1" data-zh="🌋 岛+熔岩→火山" data-en="🌋 Island+Lava→Volcano">🌋 岛+熔岩→火山</button>
+                  </div>
+                </div>
+              </div>
+
+              <aside class="wb-console">
+                <!-- Oracle Hint & World Injection -->
+                <div class="console-card oracle-card">
+                  <div class="console-card-head">
+                    <span class="console-card-title" data-zh="✦ 神谕 · 下一步创世指引" data-en="✦ Oracle · Next Step Guidance">✦ 神谕 · 下一步创世指引</span>
+                    <span class="console-sub" data-zh="基于真实配方 DAG" data-en="Real Recipe DAG">基于真实配方 DAG</span>
+                  </div>
+                  <p class="oracle-text" id="oracle-text">下一里程碑：将「水」拖入中央星盘，即可唤醒阶段 2「沧海初生」。</p>
+                  <div class="oracle-actions">
+                    <button type="button" class="btn btn-sm btn-gold" id="btn-oracle-run">✦ 帮我投入</button>
+                    <button type="button" class="btn btn-sm" id="btn-inject-selected" disabled>点选元素球后可投入世界</button>
+                  </div>
+                </div>
+
+                <!-- Discovered Element Palette Spawner -->
+                <div class="console-card">
+                  <div class="console-card-head">
+                    <span class="console-card-title" data-zh="已发现元素（点击取出到台面）" data-en="Discovered Elements (Click to Spawn)">已发现元素（点击取出到台面）</span>
+                    <span class="console-sub" id="wb-orb-count">台面 4 / 8</span>
+                  </div>
+                  <div class="palette-grid" id="wb-palette"></div>
+                </div>
+
+                <!-- Live Synthesis Log -->
+                <div class="console-card" style="flex:1;">
+                  <div class="console-card-head">
+                    <span class="console-card-title" data-zh="合成手记" data-en="Synthesis Log">合成手记</span>
+                    <span class="console-sub" data-zh="真实 60 条配方" data-en="60 Authentic Recipes">真实 60 条配方</span>
+                  </div>
+                  <div class="history-list" id="wb-history"></div>
+                </div>
+              </aside>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 30s Promo Video Showcase & Core Highlights -->
+      <section class="section" id="highlights">
+        <div class="container">
+          <div class="section-header">
+            <div>
+              <div class="section-kicker" data-zh="实机演示与核心亮点" data-en="Live Capture &amp; Highlights">实机演示与核心亮点</div>
+              <h2 class="section-title" data-zh="把星穹炼金术搬进你的现实客厅" data-en="Celestial Alchemy in Your Living Room">把星穹炼金术搬进你的现实客厅</h2>
+            </div>
+            <a class="btn btn-sm" href="https://github.com/Grayon/GenesisLab/releases/download/v1.0.1/GenesisLab_Promo_30s.mp4" target="_blank" rel="noopener noreferrer" data-zh="下载 1080p 原版 MP4 (35 MB) ↗" data-en="Download 1080p MP4 (35 MB) ↗">下载 1080p 原版 MP4 (35 MB) ↗</a>
+          </div>
+
+          <div class="promo-grid">
+            <div class="cinema-card" role="button" tabindex="0" data-open-video="1" aria-label="Play 30s 1080p Promo Video">
+              <img src="./submission/demo_preview.gif" alt="创世实验台 30 秒实机演示动图预览">
+              <div class="cinema-overlay">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                  <span class="pill pill-gold">30s · 1080p · Vulkan</span>
+                  <span class="pill pill-cyan" data-zh="含程序合成空间音效" data-en="Procedural Spatial Audio">含程序合成空间音效</span>
+                </div>
+                <div class="cinema-play-btn" aria-hidden="true">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><polygon points="6,4 20,12 6,20"></polygon></svg>
+                </div>
+                <div class="cinema-caption">
+                  <div>
+                    <h3 data-zh="观看 30 秒完整实机演示" data-en="Watch 30s Full Gameplay Trailer">观看 30 秒完整实机演示</h3>
+                    <p data-zh="点击打开页内高清播放器（GitHub Release v1.0.1 原版有声视频）" data-en="Click to open the in-page 1080p video player (GitHub Release v1.0.1)">点击打开页内高清播放器（GitHub Release v1.0.1 原版有声视频）</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="metrics-grid">
+              <div class="metric-card">
+                <div class="metric-num">40 / 60</div>
+                <div class="metric-label" data-zh="40 种元素 · 60 条无环配方" data-en="40 Elements · 60 Acyclic Recipes">40 种元素 · 60 条无环配方</div>
+                <p class="metric-desc" data-zh="36 条主线配方 + 24 条替代配方，启动时自动校验 DAG 无环与全图可达，搭配「神谕」智能提示。" data-en="36 primary + 24 alternate recipes validated as an acyclic reachable DAG at startup, paired with the Oracle hint engine.">36 条主线配方 + 24 条替代配方，启动时自动校验 DAG 无环与全图可达，搭配「神谕」智能提示。</p>
+              </div>
+              <div class="metric-card">
+                <div class="metric-num">8 + 15</div>
+                <div class="metric-label" data-zh="8 阶段微缩世界 · 15 处风景" data-en="8 World Stages · 15 Bonus Sceneries">8 阶段微缩世界 · 15 处风景</div>
+                <p class="metric-desc" data-zh="从初始空环演化至创世星海，还能亲手点亮火山余烬、雨后彩虹、紫晶簇、灯塔光束等 15 处隐藏地貌。" data-en="Evolve from void ring to cosmic starfield, plus unlock 15 permanent bonus landmarks including volcano, rainbow, crystals &amp; lighthouse.">从初始空环演化至创世星海，还能亲手点亮火山余烬、雨后彩虹、紫晶簇、灯塔光束等 15 处隐藏地貌。</p>
+              </div>
+              <div class="metric-card">
+                <div class="metric-num">3-Tier</div>
+                <div class="metric-label" data-zh="跃出桌面的房间级天象" data-en="Room-Scale Weather Spectacles">跃出桌面的房间级天象</div>
+                <p class="metric-desc" data-zh="20 轻量粒子 + 11 标志光柱 + 9 全屋天象：18 段 3D 闪电、雨幕、飘雪、风暴、高饱和彩虹与金色日照。" data-en="20 Subtle + 11 Iconic Pillars + 9 Room-Scale Weather effects: 18-segment forked 3D lightning, rain, snow, storm, rainbow &amp; sunburst.">20 轻量粒子 + 11 标志光柱 + 9 全屋天象：18 段 3D 闪电、雨幕、飘雪、风暴、高饱和彩虹与金色日照。</p>
+              </div>
+              <div class="metric-card">
+                <div class="metric-num">42 + 9</div>
+                <div class="metric-label" data-zh="100% 离线程序化资产管线" data-en="100% Offline Procedural Pipeline">100% 离线程序化资产管线</div>
+                <p class="metric-desc" data-zh="全部 42 个 GLB 3D 模型、9 个 44.1 kHz WAV 音效与分层 SDF 空间图标由 Python 标准库脚本零依赖生成。" data-en="All 42 GLB 3D meshes, 9 synthesized 44.1 kHz WAV SFX, and layered SDF spatial icons are procedurally generated with Python stdlib.">全部 42 个 GLB 3D 模型、9 个 44.1 kHz WAV 音效与分层 SDF 空间图标由 Python 标准库脚本零依赖生成。</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 8-Stage Interactive World Evolution Timeline -->
+      <section class="section" id="evolution">
+        <div class="container">
+          <div class="section-header">
+            <div>
+              <div class="section-kicker" data-zh="八阶段微缩世界演化" data-en="8-Stage World Evolution">八阶段微缩世界演化</div>
+              <h2 class="section-title" data-zh="12 次主线合成 · 7 次世界投入 · 从空环到星海" data-en="12 Core Syntheses · 7 Injections · Void to Cosmos">12 次主线合成 · 7 次世界投入 · 从空环到星海</h2>
+              <p class="section-lead" data-zh="点击下方任意演化阶段，查看《GenesisModels.kt》中的真实里程碑配方链，并一键投射到上方互动炼金台实时预览。" data-en="Click any stage below to inspect its authentic recipe chain from GenesisModels.kt and preview it live on the interactive workbench above.">点击下方任意演化阶段，查看《GenesisModels.kt》中的真实里程碑配方链，并一键投射到上方互动炼金台实时预览。</p>
+            </div>
+          </div>
+
+          <div class="timeline-panel">
+            <div class="timeline-track" id="timeline-track" role="tablist" aria-label="8 World Evolution Stages"></div>
+            <div class="stage-detail-grid" id="stage-detail"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Interactive Searchable 40-Element Codex -->
+      <section class="section" id="codex">
+        <div class="container">
+          <div class="section-header">
+            <div>
+              <div class="section-kicker" data-zh="星穹元素图鉴 · 全量 40 元素" data-en="Celestial Element Codex · All 40 Elements">星穹元素图鉴 · 全量 40 元素</div>
+              <h2 class="section-title" data-zh="可检索的 40 元素与 60 配方全图谱" data-en="Searchable 40-Element &amp; 60-Recipe Graph">可检索的 40 元素与 60 配方全图谱</h2>
+              <p class="section-lead" data-zh="直接同步自仓库 elements_recipes.json：按五大层级筛选或搜索任意元素，查看神谕诗签、风景归属、主线/替代配方，并一键送入上方炼金台试配。" data-en="Synced directly from elements_recipes.json: filter across all 5 tiers, inspect Oracle clues, bonus sceneries, primary &amp; alternate recipes, and launch any formula directly on the workbench.">直接同步自仓库 elements_recipes.json：按五大层级筛选或搜索任意元素，查看神谕诗签、风景归属、主线/替代配方，并一键送入上方炼金台试配。</p>
+            </div>
+          </div>
+
+          <div class="codex-toolbar">
+            <div class="filter-tabs" id="codex-filters"></div>
+            <input type="search" id="codex-search" class="codex-search" placeholder="搜索 40 种元素、英文名或风景（如 雷电 / 彩虹 / Star）…" aria-label="Search elements">
+          </div>
+
+          <div class="codex-layout">
+            <div class="codex-grid" id="codex-grid"></div>
+            <aside class="codex-detail" id="codex-detail"></aside>
+          </div>
+        </div>
+      </section>
+
+      <!-- Real Emulator Vulkan Screenshot Gallery -->
+      <section class="section" id="gallery">
+        <div class="container">
+          <div class="section-header">
+            <div>
+              <div class="section-kicker" data-zh="PICO OS 6 原生实录画廊" data-en="Native PICO OS 6 Vulkan Captures">PICO OS 6 原生实录画廊</div>
+              <h2 class="section-title" data-zh="未经后期修饰的空间实机画面" data-en="Unretouched Spatial Screenshots">未经后期修饰的空间实机画面</h2>
+              <p class="section-lead" data-zh="点击任意画面打开高清灯箱，支持键盘 ← / → 切换与 Esc 关闭。" data-en="Click any frame to open the full-resolution lightbox (supports ← / → and Esc keys).">点击任意画面打开高清灯箱，支持键盘 ← / → 切换与 Esc 关闭。</p>
+            </div>
+          </div>
+
+          <div class="gallery-grid" id="gallery-grid"></div>
+        </div>
+      </section>
+
+      <!-- Kotlin + PICO Spatial SDK 6.3.4 Architecture -->
+      <section class="section" id="architecture">
+        <div class="container">
+          <div class="section-header">
+            <div>
+              <div class="section-kicker" data-zh="空间计算工程架构" data-en="Spatial Computing Architecture">空间计算工程架构</div>
+              <h2 class="section-title" data-zh="Kotlin + PICO Spatial SDK 6.3.4 零妥协实现" data-en="Built Natively with Kotlin &amp; PICO Spatial SDK 6.3.4">Kotlin + PICO Spatial SDK 6.3.4 零妥协实现</h2>
+            </div>
+            <a class="btn btn-sm" href="https://github.com/Grayon/GenesisLab/blob/main/EXTENDING.md" target="_blank" rel="noopener noreferrer" data-zh="阅读二次开发指南 EXTENDING.md ↗" data-en="Read EXTENDING.md Guide ↗">阅读二次开发指南 EXTENDING.md ↗</a>
+          </div>
+
+          <div class="arch-grid">
+            <div class="arch-card">
+              <div class="arch-icon">◈</div>
+              <h3 data-zh="DefaultStage + 三窗暗夜玻璃 SpatialUI" data-en="DefaultStage + 3-Window Dark Glass SpatialUI">DefaultStage + 三窗暗夜玻璃 SpatialUI</h3>
+              <p data-zh="以无界混合现实 DefaultStage 承载 73.7 cm 桌面星盘，环绕注册图鉴、演化图谱与手记三个 Planar WindowContainer。100% 采用 PicoTheme 与 SpatialUI，零 Material / Material3 依赖。" data-en="Unbounded MR DefaultStage hosts the 73.7 cm pedestal alongside 3 Planar WindowContainers (Codex, Graph, Log). 100% SpatialUI &amp; PicoTheme with zero Material dependencies.">以无界混合现实 DefaultStage 承载 73.7 cm 桌面星盘，环绕注册图鉴、演化图谱与手记三个 Planar WindowContainer。100% 采用 PicoTheme 与 SpatialUI，零 Material / Material3 依赖。</p>
+              <span class="code-inline">Main.kt · HomeStage.kt</span>
+            </div>
+
+            <div class="arch-card">
+              <div class="arch-icon">⟐</div>
+              <h3 data-zh="主线程 ECS 与零泄漏资源账本" data-en="@MainThread ECS &amp; Zero-Leak Resource Registry">主线程 ECS 与零泄漏资源账本</h3>
+              <p data-zh="GenesisEcsSystem 逐帧驱动磁吸连线、手势拖拽、18 段分叉闪电与房间天气；SceneResourceRegistry 按场景复用 MeshResource/Material，预采样查找表杜绝逐帧堆分配，退出时显式销毁全部资源。" data-en="GenesisEcsSystem drives magnetic arcs, 3D drag gestures, 18-segment forked lightning, and room weather on @MainThread. SceneResourceRegistry pools meshes/materials with deterministic teardown.">GenesisEcsSystem 逐帧驱动磁吸连线、手势拖拽、18 段分叉闪电与房间天气；SceneResourceRegistry 按场景复用 MeshResource/Material，预采样查找表杜绝逐帧堆分配，退出时显式销毁全部资源。</p>
+              <span class="code-inline">GenesisEcsSystem.kt · MicroWorld.kt</span>
+            </div>
+
+            <div class="arch-card">
+              <div class="arch-icon">⬡</div>
+              <h3 data-zh="数据驱动 DAG 配方与独立沙盒演示" data-en="Data-Driven Recipe DAG &amp; Isolated Demo Sandbox">数据驱动 DAG 配方与独立沙盒演示</h3>
+              <p data-zh="GameStore 作为单一状态写入者输出不可变 GameSnapshot；RecipeCatalog 启动校验 40 元素与 60 配方无环可达；DemoDirector 在独立内存会话中走完 30s 全程，退出演示后原存档完好保留。" data-en="GameStore emits immutable GameSnapshots; RecipeCatalog enforces graph reachability &amp; acyclicity at load; DemoDirector runs the 30s tour in an isolated in-memory session preserving user saves.">GameStore 作为单一状态写入者输出不可变 GameSnapshot；RecipeCatalog 启动校验 40 元素与 60 配方无环可达；DemoDirector 在独立内存会话中走完 30s 全程，退出演示后原存档完好保留。</p>
+              <span class="code-inline">GameStore.kt · RecipeCatalog.kt · DemoDirector.kt</span>
+            </div>
+          </div>
+
+          <div class="download-banner">
+            <div>
+              <h3 data-zh="在 PICO OS 6 头显或模拟器中亲自伸出手" data-en="Reach Out on PICO OS 6 Headset or Emulator">在 PICO OS 6 头显或模拟器中亲自伸出手</h3>
+              <p data-zh="支持直接安装已签名 Release APK（arm64-v8a，Android API 35，100% 离线免配置），或克隆 MIT 开源仓库快速定制你的专属空间创世主题。" data-en="Install the signed Release APK directly (arm64-v8a, Android API 35, 100% offline), or clone the MIT-licensed repository to craft your own tabletop spatial world.">支持直接安装已签名 Release APK（arm64-v8a，Android API 35，100% 离线免配置），或克隆 MIT 开源仓库快速定制你的专属空间创世主题。</p>
+            </div>
+            <div class="cta-row">
+              <a class="btn btn-primary" href="https://github.com/Grayon/GenesisLab/releases/download/v1.0.1/GenesisLab-V1.0.1-arm64-v8a.apk">
+                <span>↓</span>
+                <span data-zh="下载 V1.0.1 正式版 APK" data-en="Download V1.0.1 APK">下载 V1.0.1 正式版 APK</span>
+              </a>
+              <a class="btn btn-gold" href="https://github.com/Grayon/GenesisLab/releases/tag/v1.0.1" target="_blank" rel="noopener noreferrer" data-zh="查看 Release 说明" data-en="Release Notes">查看 Release 说明</a>
+              <a class="btn" href="https://github.com/Grayon/GenesisLab" target="_blank" rel="noopener noreferrer" data-zh="克隆 GitHub 仓库" data-en="Clone Repository">克隆 GitHub 仓库</a>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Footer with PICO Space Program 2026 Trilogy Cross-Links -->
+    <footer class="site-footer">
+      <div class="container">
+        <div class="footer-grid">
+          <div class="footer-brand">
+            <div class="footer-brand-row">
+              <img src="./submission/icon_1024x1024.png" alt="Genesis Lab 图标">
+              <div>
+                <div style="font-family:var(--font-display);font-size:18px;font-weight:700;" data-zh="创世实验台 · Genesis Lab" data-en="Genesis Lab">创世实验台 · Genesis Lab</div>
+                <div style="font-size:12.5px;color:var(--gold);" data-zh="世界最初一无所有，直到你伸出了手。" data-en="Grow a universe on your table.">世界最初一无所有，直到你伸出了手。</div>
+              </div>
+            </div>
+            <p style="margin:0;font-size:13px;color:var(--text-secondary);" data-zh="PICO Space Program 2026 参赛开源作品 · 采用 MIT 开源许可发布。" data-en="Open-source PICO Space Program 2026 showcase · Released under the MIT License.">PICO Space Program 2026 参赛开源作品 · 采用 MIT 开源许可发布。</p>
+          </div>
+
+          <div>
+            <div class="console-sub" style="margin-bottom:8px;letter-spacing:0.08em;text-transform:uppercase;" data-zh="Grayon × PICO Space Program 2026 三部曲" data-en="Grayon × PICO Space Program 2026 Trilogy">Grayon × PICO Space Program 2026 三部曲</div>
+            <div class="footer-trilogy-cards">
+              <a class="trilogy-mini is-current" href="https://grayon.github.io/GenesisLab/">
+                <div class="trilogy-mini-title">✦ Genesis Lab</div>
+                <div class="trilogy-mini-sub" data-zh="桌台微缩创世 MR 沙盒" data-en="Tabletop MR Creation">桌台微缩创世 MR 沙盒</div>
+              </a>
+              <a class="trilogy-mini" href="https://grayon.github.io/EchoesOfB612/">
+                <div class="trilogy-mini-title">Echoes of B-612</div>
+                <div class="trilogy-mini-sub" data-zh="B-612 深空无线电与 6DoF 航行" data-en="6DoF Bubble-Ship &amp; Radio">B-612 深空无线电与 6DoF 航行</div>
+              </a>
+              <a class="trilogy-mini" href="https://grayon.github.io/aetherwake/">
+                <div class="trilogy-mini-title">Aetherwake</div>
+                <div class="trilogy-mini-sub" data-zh="逐鲸 · 全空间双耳声场战役" data-en="Full-Space Binaural Flight">逐鲸 · 全空间双耳声场战役</div>
+              </a>
+            </div>
+          </div>
+        </div>
+
+        <div class="footer-bottom">
+          <span>Copyright © 2026 Grayon · MIT License</span>
+          <span>
+            <a href="https://github.com/Grayon/GenesisLab" target="_blank" rel="noopener noreferrer" style="color:var(--cyan);">github.com/Grayon/GenesisLab</a>
+          </span>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Screenshot Lightbox Modal -->
+  <div class="modal" id="lightbox-modal" role="dialog" aria-modal="true" aria-labelledby="lightbox-title">
+    <div class="modal-box">
+      <div class="modal-header">
+        <div class="modal-title" id="lightbox-title">Screenshot</div>
+        <button type="button" class="modal-close" id="lightbox-close" aria-label="Close">×</button>
+      </div>
+      <div class="modal-media">
+        <img id="lightbox-img" src="./submission/cover_landscape_1920x1080.png" alt="">
+        <button type="button" class="modal-nav modal-prev" id="lightbox-prev" aria-label="Previous">‹</button>
+        <button type="button" class="modal-nav modal-next" id="lightbox-next" aria-label="Next">›</button>
+      </div>
+      <div class="modal-footer">
+        <span id="lightbox-caption"></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 1080p Promo Video Modal -->
+  <div class="modal" id="video-modal" role="dialog" aria-modal="true" aria-labelledby="video-modal-title">
+    <div class="modal-box">
+      <div class="modal-header">
+        <div class="modal-title" id="video-modal-title" data-zh="创世实验台 · 30 秒 1080p 官方演示视频 (V1.0.1)" data-en="Genesis Lab · 30s 1080p Official Promo Video (V1.0.1)">创世实验台 · 30 秒 1080p 官方演示视频 (V1.0.1)</div>
+        <button type="button" class="modal-close" id="video-close" aria-label="Close">×</button>
+      </div>
+      <div class="modal-media">
+        <video id="promo-video" controls playsinline preload="none" poster="./submission/cover_landscape_1920x1080.png" data-src="https://github.com/Grayon/GenesisLab/releases/download/v1.0.1/GenesisLab_Promo_30s.mp4"></video>
+      </div>
+      <div class="modal-footer">
+        <span data-zh="PICO OS 6 Vulkan 实机录制 · 含 44.1 kHz 程序合成空间音效" data-en="Native PICO OS 6 Vulkan capture with 44.1 kHz procedural spatial audio">PICO OS 6 Vulkan 实机录制 · 含 44.1 kHz 程序合成空间音效</span>
+        <a class="btn btn-sm btn-gold" href="https://github.com/Grayon/GenesisLab/releases/download/v1.0.1/GenesisLab_Promo_30s.mp4" target="_blank" rel="noopener noreferrer" data-zh="直接下载 MP4 ↗" data-en="Direct MP4 Download ↗">直接下载 MP4 ↗</a>
+      </div>
+    </div>
+  </div>
+
+  <script src="./pages/data.js"></script>
+  <script src="./pages/audio.js"></script>
+  <script src="./pages/workbench.js"></script>
+  <script src="./pages/app.js"></script>
+</body>
+</html>

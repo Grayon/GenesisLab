@@ -7,13 +7,15 @@
 **把一座从零诞生的微缩宇宙，放在你的桌面上**  
 *Grow a universe on your table — a tabletop mixed reality sandbox built natively for PICO OS 6.*
 
+[![Live Interactive Site](https://img.shields.io/badge/Live_Site-在线体验互动炼金台-E7AC51?style=for-the-badge&logo=githubpages&logoColor=white)](https://grayon.github.io/GenesisLab/)
+
 ![PICO Space Program 2026](https://img.shields.io/badge/PICO_Space_Program-2026-F59E0B)
 ![PICO Spatial SDK 6.3.4](https://img.shields.io/badge/PICO_Spatial_SDK-6.3.4-0EA5E9)
 ![Kotlin 2.1.20](https://img.shields.io/badge/Kotlin-2.1.20-7F52FF)
 ![Android API 35](https://img.shields.io/badge/Android-API_35_(arm64--v8a)-3DDC84)
 ![License: MIT](https://img.shields.io/badge/License-MIT-22C55E)
 
-[演示视频](#demo) · [实机画面](#screenshots) · [快速上手](#first-island) · [构建运行](#build) · [架构与二次开发](#architecture) · [评委速测与申报文案](docs/submission/SUBMISSION_FORM.md)
+[**✦ 在线互动官网 (Live Demo)**](https://grayon.github.io/GenesisLab/) · [演示视频](#demo) · [实机画面](#screenshots) · [快速上手](#first-island) · [构建运行](#build) · [架构与二次开发](#architecture) · [评委速测与申报文案](docs/submission/SUBMISSION_FORM.md)
 
 <br />
 
