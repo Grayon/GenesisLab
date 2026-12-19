@@ -1,4 +1,4 @@
-/* Genesis Lab — Interactive Live Mini Genesis Workbench & Evolving Micro-World Diorama */
+/* Genesis Lab v2 — Tactile Frameless Ceramic & Botanical Ink Workbench (Open Warm Alabaster Canvas) */
 (function (global) {
   'use strict';
 
@@ -12,14 +12,24 @@
     return a + (b - a) * t;
   }
 
-  function hexToRgba(hex, alpha) {
-    const h = hex.replace('#', '');
+  function hexToRgb(hex) {
+    const h = (hex || '#888888').replace('#', '');
     const n = parseInt(h, 16);
-    const r = (n >> 16) & 255;
-    const g = (n >> 8) & 255;
-    const b = n & 255;
-    return 'rgba(' + r + ',' + g + ',' + b + ',' + alpha + ')';
+    return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
   }
+
+  function rgba(hex, alpha) {
+    const c = hexToRgb(hex);
+    return 'rgba(' + c.r + ',' + c.g + ',' + c.b + ',' + alpha + ')';
+  }
+
+  // Harmonize vivid game hexes slightly toward rich museum ceramic glazes on warm paper
+  const CERAMIC_GLAZE = {
+    water: { core: '#1F5A9E', rim: '#7FB7D9', highlight: '#EBF7FF' },
+    fire: { core: '#C84B31', rim: '#E5955A', highlight: '#FFF1DF' },
+    earth: { core: '#8A5A3B', rim: '#C99E70', highlight: '#F7ECDC' },
+    wind: { core: '#3D8C78', rim: '#95CFC0', highlight: '#EEFAF6' }
+  };
 
   function GenesisWorkbench(canvas, audio, callbacks) {
     this.canvas = canvas;
@@ -27,12 +37,12 @@
     this.audio = audio;
     this.cb = callbacks || {};
     this.lang = 'zh';
+    this.nightMix = 0; // Synced from page scroll engine (0 = warm alabaster, 1 = cosmic midnight)
 
-    this.width = 900;
+    this.width = 1040;
     this.height = 540;
     this.dpr = Math.min(global.devicePixelRatio || 1, 2);
 
-    // Core game state
     this.discovered = new Set(DATA.BASE_IDS);
     this.worldStage = 0;
     this.displayStage = 0;
@@ -44,28 +54,27 @@
     this.hoverOrbId = null;
     this.hoverCore = false;
     this.showFinaleBanner = false;
-    this.statusToast = null;
+    this.whisperCaption = null;
 
-    // Demo session snapshot isolation
     this.isDemo = false;
     this.savedSession = null;
     this.demoTimers = [];
     this.demoStepLabel = '';
 
-    // Animation entities
     this.time = 0;
     this.lastTs = 0;
-    this.dragging = null; // { orb, startX, startY, curX, curY, moved, partner, overCore }
-    this.flights = [];    // synthesis or injection arcs
+    this.dragging = null;
+    this.flights = [];
     this.particles = [];
+    this.trailPoints = [];
     this.shockwaves = [];
     this.pillars = [];
     this.lightningBolts = [];
-    this.weatherCue = null; // { type, age, duration }
-    this.ambientStars = [];
+    this.weatherCue = null;
+    this.cosmosStars = [];
     this.screenFlash = 0;
 
-    this._initStars();
+    this._initCosmosStars();
     this._bindEvents();
     this.resize();
     this.spawnInitialOrbs();
@@ -75,19 +84,24 @@
     this.rafId = global.requestAnimationFrame(this._loop);
   }
 
-  GenesisWorkbench.prototype._initStars = function () {
-    this.ambientStars = [];
-    for (let i = 0; i < 110; i++) {
-      this.ambientStars.push({
-        x: Math.random(),
-        y: Math.random(),
-        r: 0.7 + Math.random() * 1.9,
+  GenesisWorkbench.prototype._initCosmosStars = function () {
+    this.cosmosStars = [];
+    for (let i = 0; i < 90; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = Math.pow(Math.random(), 0.65);
+      this.cosmosStars.push({
+        ang: ang,
+        dist: dist,
+        r: 0.7 + Math.random() * 1.6,
         phase: Math.random() * Math.PI * 2,
-        speed: 0.8 + Math.random() * 2.1,
-        hue: Math.random() < 0.25 ? '#F3C46B' : Math.random() < 0.5 ? '#6DF7EF' : '#EAF2FF',
-        fourPoint: Math.random() < 0.28
+        speed: 0.7 + Math.random() * 1.6,
+        fourPoint: Math.random() < 0.3
       });
     }
+  };
+
+  GenesisWorkbench.prototype.setNightMix = function (mix) {
+    this.nightMix = clamp(mix, 0, 1);
   };
 
   GenesisWorkbench.prototype.setLang = function (lang) {
@@ -115,29 +129,28 @@
   GenesisWorkbench.prototype._getLayout = function () {
     const w = this.width;
     const h = this.height;
-    const compact = w < 520;
+    const compact = w < 560;
     const cx = w * 0.5;
-    const cy = compact ? h * 0.43 : h * 0.42;
-    const rx = clamp(w * (compact ? 0.37 : 0.29), 112, 238);
+    const cy = compact ? h * 0.41 : h * 0.41;
+    const rx = clamp(w * (compact ? 0.38 : 0.255), 118, 252);
     const ry = rx * 0.35;
-    const orbRadius = clamp(w * 0.028, 17, 22);
+    const orbRadius = clamp(w * 0.025, 18, 24);
     return { w: w, h: h, cx: cx, cy: cy, rx: rx, ry: ry, orbRadius: orbRadius, compact: compact };
   };
 
   GenesisWorkbench.prototype._slotPosition = function (slotIndex) {
     const L = this._getLayout();
     const count = 8;
-    // Arrange 8 slots along a graceful front crescent arc below/around the pedestal
     const order = [3, 4, 2, 5, 1, 6, 0, 7];
     const posIdx = order[slotIndex % count];
-    const t = posIdx / (count - 1); // 0..1 left to right
+    const t = posIdx / (count - 1);
     const angle = lerp(Math.PI * 0.86, Math.PI * 0.14, t);
-    const spreadX = Math.min(L.w * 0.43, L.rx * 1.48);
-    const baseY = L.cy + L.ry * 1.18 + (L.compact ? 26 : 34);
-    const arcLift = Math.sin(angle) * (L.compact ? 24 : 34);
+    const spreadX = Math.min(L.w * 0.42, L.rx * 1.56);
+    const baseY = L.cy + L.ry * 1.38 + (L.compact ? 32 : 42);
+    const arcLift = Math.sin(angle) * (L.compact ? 22 : 34);
     return {
       x: L.cx + Math.cos(angle) * spreadX,
-      y: clamp(baseY + arcLift * 0.55, L.cy + L.ry + 20, L.h - L.orbRadius - 30)
+      y: clamp(baseY + arcLift * 0.5, L.cy + L.ry + 28, L.h - L.orbRadius - 36)
     };
   };
 
@@ -177,10 +190,7 @@
   GenesisWorkbench.prototype._createOrb = function (elementId, silent) {
     if (this.orbs.length >= 8) {
       if (!silent) {
-        this.showToast(
-          this.lang === 'en' ? 'Workbench full (8/8) — combine or clear orbs first' : '台面已满（8/8）— 请先合成或清空部分元素球',
-          '#F3C46B'
-        );
+        this.showWhisper(this.lang === 'en' ? 'Bench holds 8 spheres — fuse two first' : '台面已有八枚器物，请先融合两枚');
       }
       return null;
     }
@@ -195,7 +205,7 @@
       homeY: pos.y,
       x: pos.x,
       y: pos.y,
-      scale: 0.15,
+      scale: 0.2,
       phase: Math.random() * Math.PI * 2,
       returning: false,
       shake: 0,
@@ -204,7 +214,7 @@
     this.orbs.push(orb);
     if (!silent) {
       this.audio.spawn();
-      this._burstParticles(pos.x, pos.y, DATA.ELEMENT_BY_ID[elementId].accentColor, 10, 65);
+      this._burstParticles(pos.x, pos.y, DATA.ELEMENT_BY_ID[elementId].primaryColor, 9, 55);
     }
     return orb;
   };
@@ -220,16 +230,6 @@
     return orb;
   };
 
-  GenesisWorkbench.prototype.clearTable = function () {
-    if (this.isDemo) return;
-    this.orbs = [];
-    this.selectedOrbId = null;
-    this.flights = [];
-    this.spawnInitialOrbs();
-    this.showToast(this.lang === 'en' ? 'Reset workbench to 4 base elements' : '已重置台面为基础四元素', '#6DF7EF');
-    this._emitState();
-  };
-
   GenesisWorkbench.prototype.resetProgress = function () {
     if (this.isDemo) this.exitDemo();
     this.discovered = new Set(DATA.BASE_IDS);
@@ -240,16 +240,14 @@
     this.flights = [];
     this.weatherCue = null;
     this.spawnInitialOrbs();
-    this.showToast(this.lang === 'en' ? 'World returned to the void pedestal' : '世界已归零，等待第一滴水', '#F3C46B');
+    this.showWhisper(this.lang === 'en' ? 'Returned to the empty porcelain ring' : '星盘归于空寂，静候第一滴水');
     this._emitState();
   };
 
-  // Preview a specific stage from the timeline section
   GenesisWorkbench.prototype.previewStage = function (stageIdx) {
     if (this.isDemo) this.exitDemo();
     stageIdx = clamp(stageIdx, 0, 7);
     this.worldStage = stageIdx;
-    // Unlock milestone ingredients up to stageIdx
     const stageElements = [
       [],
       ['water'],
@@ -264,43 +262,44 @@
     for (let i = 0; i < list.length; i++) this.discovered.add(list[i]);
     this.showFinaleBanner = stageIdx === 7;
     const L = this._getLayout();
-    this._addShockwave(L.cx, L.cy, stageIdx === 7 ? '#6DF7EF' : '#F3C46B', L.rx * 1.4);
-    this._burstParticles(L.cx, L.cy - 20, '#F3C46B', 28, 130);
+    this._addShockwave(L.cx, L.cy, '#9A7438', L.rx * 1.35);
+    this._burstParticles(L.cx, L.cy - 18, '#9A7438', 22, 110);
     this.audio.evolve(stageIdx);
     const st = DATA.WORLD_STAGES[stageIdx];
-    this.showToast(
-      (this.lang === 'en' ? 'Preview Stage ' + (stageIdx + 1) + '/8: ' + st.titleEn : '已切换预览 · 阶段 ' + (stageIdx + 1) + '/8 ' + st.titleZh),
-      '#6DF7EF'
+    this.showWhisper(
+      this.lang === 'en'
+        ? 'Stage 0' + (stageIdx + 1) + ' — ' + st.titleEn
+        : '第 0' + (stageIdx + 1) + ' 幕 · ' + st.titleZh
     );
     this._emitState();
   };
 
-  // Quick-play spectacle or recipe showcase (spawns missing ingredients temporarily if needed, unlocks, and runs real synthesis!)
   GenesisWorkbench.prototype.triggerQuickRecipe = function (aId, bId, autoInject) {
     if (this.isDemo) this.exitDemo();
     const rec = DATA.lookupRecipe(aId, bId);
     if (!rec) return;
     this.discovered.add(aId);
     this.discovered.add(bId);
-    // Ensure room for 2 orbs
-    while (this.orbs.length > 6) {
-      this.orbs.shift();
-    }
+    while (this.orbs.length > 6) this.orbs.shift();
     const orbA = this._createOrb(aId, true);
     const orbB = this._createOrb(bId, true);
     if (!orbA || !orbB) return;
+    orbA.scale = 1.0;
+    orbB.scale = 1.0;
     const self = this;
     this._launchCombine(orbA, orbB, function (resultOrb) {
       if (autoInject && resultOrb) {
         global.setTimeout(function () {
           if (!self.isDemo && self.orbs.indexOf(resultOrb) !== -1) {
-            if (self.worldStage === 0 && DATA.ELEMENT_BY_ID[resultOrb.elementId].bonusWorldEffect) {
-              self.worldStage = 2; // Ensure island exists so rainbow/volcano looks dramatic
+            if (self.worldStage < 2 && DATA.ELEMENT_BY_ID[resultOrb.elementId].bonusWorldEffect) {
+              self.worldStage = 2;
+              self.discovered.add('water');
+              self.discovered.add('mud');
               self.discovered.add('island');
             }
             self._launchInject(resultOrb);
           }
-        }, 560);
+        }, 520);
       }
     });
   };
@@ -320,6 +319,7 @@
       if (!existing) {
         if (this.orbs.length >= 8) this.orbs.shift();
         existing = this._createOrb(hint.targetId, false);
+        if (existing) existing.scale = 1.0;
       }
       if (existing) this._launchInject(existing);
     } else if (hint.type === 'craft') {
@@ -332,6 +332,7 @@
           if (idx >= 0) this.orbs.splice(idx, 1);
         }
         orbA = this._createOrb(r.a, true);
+        if (orbA) orbA.scale = 1.0;
       }
       if (!orbB) {
         if (this.orbs.length >= 8) {
@@ -339,19 +340,14 @@
           if (idx >= 0) this.orbs.splice(idx, 1);
         }
         orbB = this._createOrb(r.b, true);
+        if (orbB) orbB.scale = 1.0;
       }
-      if (orbA && orbB) {
-        this._launchCombine(orbA, orbB);
-      }
+      if (orbA && orbB) this._launchCombine(orbA, orbB);
     } else {
-      this.showToast(
-        this.lang === 'en' ? 'All 40 elements & 8 world stages discovered!' : '全部 40 种元素与 8 阶段创世均已圆满！',
-        '#F3C46B'
-      );
+      this.showWhisper(this.lang === 'en' ? 'All 40 elements & 8 chapters awakened' : '四十物象与八幕创世皆已圆满');
     }
   };
 
-  // Authentic 30s Auto Genesis Demo (isolated session, restores user state on exit!)
   GenesisWorkbench.prototype.startDemo = function () {
     if (this.isDemo) {
       this.exitDemo();
@@ -376,31 +372,30 @@
     this.showFinaleBanner = false;
     this.weatherCue = null;
 
-    // 21-beat ~28s authentic Genesis evolution + thunder + rainbow spectacle sequence
     const sequence = [
-      { kind: 'inject', id: 'water', delay: 400 },
-      { kind: 'craft', a: 'water', b: 'earth', delay: 1450 },
-      { kind: 'craft', a: 'mud', b: 'earth', delay: 1400 },
-      { kind: 'inject', id: 'island', delay: 1150 },
-      { kind: 'craft', a: 'water', b: 'fire', delay: 1450 },
-      { kind: 'craft', a: 'steam', b: 'wind', delay: 1350 },
-      { kind: 'craft', a: 'cloud', b: 'fire', delay: 1450 },   // Dramatic 3D Lightning!
-      { kind: 'craft', a: 'cloud', b: 'water', delay: 1550 },
-      { kind: 'inject', id: 'rain', delay: 1150 },
-      { kind: 'craft', a: 'earth', b: 'rain', delay: 1400 },
-      { kind: 'inject', id: 'plant', delay: 1150 },
-      { kind: 'craft', a: 'plant', b: 'water', delay: 1400 },
-      { kind: 'inject', id: 'life', delay: 1150 },
-      { kind: 'craft', a: 'life', b: 'earth', delay: 1350 },
-      { kind: 'craft', a: 'human', b: 'island', delay: 1350 },
-      { kind: 'inject', id: 'village', delay: 1200 },
-      { kind: 'craft', a: 'fire', b: 'fire', delay: 1400 },
-      { kind: 'craft', a: 'star', b: 'fire', delay: 1350 },
-      { kind: 'craft', a: 'cloud', b: 'sun', delay: 1350 },    // Rainbow Prism!
-      { kind: 'inject', id: 'rainbow', delay: 1150 },          // Rainbow Arch over Island!
-      { kind: 'craft', a: 'star', b: 'star', delay: 1350 },
-      { kind: 'craft', a: 'galaxy', b: 'village', delay: 1350 },
-      { kind: 'inject', id: 'cosmos', delay: 1200 }            // Cosmic Finale!
+      { kind: 'inject', id: 'water', delay: 380 },
+      { kind: 'craft', a: 'water', b: 'earth', delay: 1350 },
+      { kind: 'craft', a: 'mud', b: 'earth', delay: 1300 },
+      { kind: 'inject', id: 'island', delay: 1100 },
+      { kind: 'craft', a: 'water', b: 'fire', delay: 1350 },
+      { kind: 'craft', a: 'steam', b: 'wind', delay: 1300 },
+      { kind: 'craft', a: 'cloud', b: 'fire', delay: 1400 },
+      { kind: 'craft', a: 'cloud', b: 'water', delay: 1450 },
+      { kind: 'inject', id: 'rain', delay: 1100 },
+      { kind: 'craft', a: 'earth', b: 'rain', delay: 1300 },
+      { kind: 'inject', id: 'plant', delay: 1100 },
+      { kind: 'craft', a: 'plant', b: 'water', delay: 1300 },
+      { kind: 'inject', id: 'life', delay: 1100 },
+      { kind: 'craft', a: 'life', b: 'earth', delay: 1300 },
+      { kind: 'craft', a: 'human', b: 'island', delay: 1300 },
+      { kind: 'inject', id: 'village', delay: 1150 },
+      { kind: 'craft', a: 'fire', b: 'fire', delay: 1300 },
+      { kind: 'craft', a: 'star', b: 'fire', delay: 1250 },
+      { kind: 'craft', a: 'cloud', b: 'sun', delay: 1250 },
+      { kind: 'inject', id: 'rainbow', delay: 1100 },
+      { kind: 'craft', a: 'star', b: 'star', delay: 1250 },
+      { kind: 'craft', a: 'galaxy', b: 'village', delay: 1250 },
+      { kind: 'inject', id: 'cosmos', delay: 1150 }
     ];
 
     const self = this;
@@ -410,12 +405,13 @@
       t += step.delay;
       const tid = global.setTimeout(function () {
         if (!self.isDemo) return;
-        self.demoStepLabel = (idx + 1) + ' / ' + sequence.length;
+        self.demoStepLabel = (idx + 1) + '/' + sequence.length;
         if (step.kind === 'inject') {
           let orb = self.orbs.find(function (o) { return o.elementId === step.id && !o.locked; });
           if (!orb) {
             if (self.orbs.length >= 8) self.orbs.shift();
             orb = self._createOrb(step.id, true);
+            if (orb) orb.scale = 1.0;
           }
           if (orb) self._launchInject(orb);
         } else {
@@ -424,6 +420,7 @@
           if (!orbA) {
             if (self.orbs.length >= 8) self.orbs.shift();
             orbA = self._createOrb(step.a, true);
+            if (orbA) orbA.scale = 1.0;
           }
           if (!orbB) {
             if (self.orbs.length >= 8) {
@@ -431,6 +428,7 @@
               if (idxRm >= 0) self.orbs.splice(idxRm, 1);
             }
             orbB = self._createOrb(step.b, true);
+            if (orbB) orbB.scale = 1.0;
           }
           if (orbA && orbB) self._launchCombine(orbA, orbB);
         }
@@ -439,10 +437,7 @@
       self.demoTimers.push(tid);
     });
 
-    this.showToast(
-      this.lang === 'en' ? '30s Guided Genesis Demo started (isolated sandbox)' : '30s 自动创世演示已启动（独立沙盒，退出后恢复原进度）',
-      '#F3C46B'
-    );
+    this.showWhisper(this.lang === 'en' ? '30s Guided Choreography — isolated sandbox' : '三十秒创世演绎 · 独立沙盒');
     this._emitState();
   };
 
@@ -461,19 +456,17 @@
       this.showFinaleBanner = this.savedSession.showFinaleBanner;
       this.orbs = [];
       for (let i = 0; i < this.savedSession.orbIds.length; i++) {
-        this._createOrb(this.savedSession.orbIds[i], true);
+        const o = this._createOrb(this.savedSession.orbIds[i], true);
+        if (o) o.scale = 1.0;
       }
       this.savedSession = null;
     }
-    this.showToast(
-      this.lang === 'en' ? 'Exited demo — your previous workbench progress is intact' : '已退出演示，恢复你原本的实验台进度',
-      '#6DF7EF'
-    );
+    this.showWhisper(this.lang === 'en' ? 'Restored your personal bench' : '已回到你的实验台进度');
     this._emitState();
   };
 
-  GenesisWorkbench.prototype.showToast = function (text, color) {
-    this.statusToast = { text: text, color: color || '#6DF7EF', age: 0, duration: 3.6 };
+  GenesisWorkbench.prototype.showWhisper = function (text) {
+    this.whisperCaption = { text: text, age: 0, duration: 3.4 };
   };
 
   GenesisWorkbench.prototype._emitState = function () {
@@ -492,7 +485,7 @@
     }
   };
 
-  // --- Interaction Handling (Pointer Events: mouse + touch) ---
+  // --- Pointer Events ---
   GenesisWorkbench.prototype._pointerPos = function (e) {
     const rect = this.canvas.getBoundingClientRect();
     return {
@@ -503,7 +496,7 @@
 
   GenesisWorkbench.prototype._hitOrb = function (x, y, excludeOrb) {
     const L = this._getLayout();
-    const hitR = L.orbRadius + 10;
+    const hitR = L.orbRadius + 12;
     for (let i = this.orbs.length - 1; i >= 0; i--) {
       const orb = this.orbs[i];
       if (orb === excludeOrb || orb.locked) continue;
@@ -516,14 +509,14 @@
 
   GenesisWorkbench.prototype._isInsideCore = function (x, y) {
     const L = this._getLayout();
-    const dx = (x - L.cx) / (L.rx * 0.92);
-    const dy = (y - (L.cy - 10)) / (L.ry * 1.55);
+    const dx = (x - L.cx) / (L.rx * 0.96);
+    const dy = (y - (L.cy - 12)) / (L.ry * 1.65);
     return dx * dx + dy * dy <= 1.0;
   };
 
   GenesisWorkbench.prototype._nearestPartner = function (dragOrb, x, y) {
     const L = this._getLayout();
-    const magnetDist = L.orbRadius * 3.1;
+    const magnetDist = L.orbRadius * 3.2;
     let best = null;
     let bestD = magnetDist;
     for (let i = 0; i < this.orbs.length; i++) {
@@ -575,7 +568,7 @@
         const d = self.dragging;
         d.curX = pt.x;
         d.curY = pt.y;
-        if (!d.moved && Math.hypot(pt.x - d.startX, pt.y - d.startY) > 7) {
+        if (!d.moved && Math.hypot(pt.x - d.startX, pt.y - d.startY) > 6) {
           d.moved = true;
           self.selectedOrbId = d.orb.uid;
         }
@@ -585,6 +578,8 @@
           d.orb.returning = false;
           d.partner = self._nearestPartner(d.orb, pt.x, pt.y);
           d.overCore = !d.partner && self._isInsideCore(pt.x, pt.y);
+          const el = DATA.ELEMENT_BY_ID[d.orb.elementId];
+          this.trailPoints.push({ x: pt.x, y: pt.y, color: el.primaryColor, age: 0, duration: 0.45 });
         }
       } else if (!self.isDemo) {
         const hOrb = self._hitOrb(pt.x, pt.y);
@@ -592,7 +587,7 @@
         self.hoverCore = !hOrb && !!self.selectedOrbId && self._isInsideCore(pt.x, pt.y);
         c.style.cursor = hOrb ? 'grab' : self.hoverCore ? 'pointer' : 'default';
       }
-    });
+    }.bind(this));
 
     function finishDrag(e) {
       if (!self.dragging || self.dragging.pointerId !== e.pointerId) return;
@@ -607,7 +602,6 @@
           d.orb.returning = true;
         }
       } else {
-        // Click gesture: combine with previously selected orb, or toggle selection
         if (self.selectedOrbId && self.selectedOrbId !== d.orb.uid) {
           const prev = self.orbs.find(function (o) { return o.uid === self.selectedOrbId && !o.locked; });
           if (prev) {
@@ -622,13 +616,10 @@
 
     c.addEventListener('pointerup', finishDrag);
     c.addEventListener('pointercancel', finishDrag);
-
-    global.addEventListener('resize', function () {
-      self.resize();
-    });
+    global.addEventListener('resize', function () { self.resize(); });
   };
 
-  // --- Synthesis & Injection Mechanics ---
+  // --- Synthesis & Injection ---
   GenesisWorkbench.prototype._launchCombine = function (orbA, orbB, onResult) {
     if (!orbA || !orbB || orbA === orbB || orbA.locked || orbB.locked) return;
     const rec = DATA.lookupRecipe(orbA.elementId, orbB.elementId);
@@ -637,14 +628,13 @@
     if (!rec) {
       orbA.returning = true;
       orbB.returning = true;
-      orbA.shake = 0.35;
-      orbB.shake = 0.35;
+      orbA.shake = 0.34;
+      orbB.shake = 0.34;
       this.audio.reject();
-      this.showToast(
+      this.showWhisper(
         this.lang === 'en'
-          ? this.elName(orbA.elementId) + ' + ' + this.elName(orbB.elementId) + ' did not react — try Oracle Hint!'
-          : this.elName(orbA.elementId) + ' + ' + this.elName(orbB.elementId) + ' 暂无反应 — 可点击「神谕」获取线索',
-        '#A9BDD9'
+          ? this.elName(orbA.elementId) + ' + ' + this.elName(orbB.elementId) + ' — inert pairing'
+          : this.elName(orbA.elementId) + ' 与 ' + this.elName(orbB.elementId) + ' 未生感应'
       );
       this._emitState();
       return;
@@ -653,8 +643,8 @@
     orbA.locked = true;
     orbB.locked = true;
     const L = this._getLayout();
-    const targetX = lerp((orbA.x + orbB.x) * 0.5, L.cx, 0.35);
-    const targetY = clamp(lerp((orbA.y + orbB.y) * 0.5, L.cy + L.ry * 0.45, 0.35), L.cy - 40, L.h - 70);
+    const targetX = lerp((orbA.x + orbB.x) * 0.5, L.cx, 0.38);
+    const targetY = clamp(lerp((orbA.y + orbB.y) * 0.5, L.cy + L.ry * 0.45, 0.38), L.cy - 30, L.h - 70);
 
     this.flights.push({
       kind: 'combine',
@@ -665,7 +655,7 @@
       tx: targetX, ty: targetY,
       rec: rec,
       t: 0,
-      duration: 0.40,
+      duration: 0.42,
       onResult: onResult
     });
     this._emitState();
@@ -679,29 +669,23 @@
     const isBonus = !!el.bonusWorldEffect;
 
     if (!isNextMilestone && !isBonus) {
-      // Check if it's a future milestone
       const futureStage = DATA.WORLD_STAGES.find(function (s) { return s.injectionId === orb.elementId; });
       orb.returning = true;
-      orb.shake = 0.32;
+      orb.shake = 0.3;
       this.audio.reject();
       if (futureStage && futureStage.index <= this.worldStage) {
-        this.showToast(
-          this.lang === 'en' ? 'Stage “' + futureStage.titleEn + '” already awakened!' : '「' + futureStage.titleZh + '」阶段早已点亮！',
-          '#6DF7EF'
-        );
+        this.showWhisper(this.lang === 'en' ? futureStage.titleEn + ' is already awakened' : '「' + futureStage.titleZh + '」业已呈现');
       } else if (futureStage && nextStage) {
-        this.showToast(
+        this.showWhisper(
           this.lang === 'en'
-            ? 'Inject ' + this.elName(nextStage.injectionId) + ' first before ' + this.elName(orb.elementId)
-            : '请先投入「' + this.elName(nextStage.injectionId) + '」，再开启「' + futureStage.titleZh + '」',
-          '#F3C46B'
+            ? 'Offer ' + this.elName(nextStage.injectionId) + ' to the ring first'
+            : '请先将「' + this.elName(nextStage.injectionId) + '」置入星盘'
         );
       } else {
-        this.showToast(
+        this.showWhisper(
           this.lang === 'en'
-            ? this.elName(orb.elementId) + ' is a synthesis reagent — combine it with another orb!'
-            : '「' + this.elName(orb.elementId) + '」为合成原料，请将它与另一颗元素球融合',
-          '#A9BDD9'
+            ? this.elName(orb.elementId) + ' is a reagent — fuse it with another sphere'
+            : '「' + this.elName(orb.elementId) + '」乃调和之物，宜与他物相融'
         );
       }
       this._emitState();
@@ -710,12 +694,9 @@
 
     if (isBonus && !isNextMilestone && this.worldStage === 0) {
       orb.returning = true;
-      orb.shake = 0.32;
+      orb.shake = 0.3;
       this.audio.reject();
-      this.showToast(
-        this.lang === 'en' ? 'Inject Water first to awaken the ocean before adding scenery!' : '请先将「水」投入空环唤出海面，再点亮风景！',
-        '#F3C46B'
-      );
+      this.showWhisper(this.lang === 'en' ? 'Awaken the first sea with Water first' : '请先置入「水」以开沧海');
       this._emitState();
       return;
     }
@@ -727,12 +708,12 @@
       kind: 'inject',
       orbA: orb,
       ax0: orb.x, ay0: orb.y,
-      tx: L.cx, ty: L.cy - 14,
+      tx: L.cx, ty: L.cy - 12,
       isNextMilestone: isNextMilestone,
       nextStage: nextStage,
       bonusEffect: el.bonusWorldEffect,
       t: 0,
-      duration: 0.44
+      duration: 0.46
     });
     this._emitState();
   };
@@ -740,7 +721,6 @@
   GenesisWorkbench.prototype._completeCombine = function (flight) {
     const rec = flight.rec;
     const resEl = DATA.ELEMENT_BY_ID[rec.result];
-    // Remove consumed orbs
     this.orbs = this.orbs.filter(function (o) { return o !== flight.orbA && o !== flight.orbB; });
 
     const isFirst = !this.discovered.has(rec.result);
@@ -754,23 +734,20 @@
     });
     if (this.history.length > 20) this.history.length = 20;
 
-    // Spawn result orb at synthesis impact point, then let it float gently to its slot
     const newOrb = this._createOrb(rec.result, true);
     if (newOrb) {
       newOrb.x = flight.tx;
       newOrb.y = flight.ty;
-      newOrb.scale = 1.38;
+      newOrb.scale = 1.32;
       newOrb.returning = true;
       this.selectedOrbId = newOrb.uid;
     }
 
-    // Trigger authentic VFX & Audio
     this.audio.playSynthesis(resEl);
     this._triggerSynthesisVfx(resEl, flight.tx, flight.ty);
 
-    const eq = this.elName(rec.a) + ' + ' + this.elName(rec.b) + ' → ' + this.elName(rec.result);
-    const badge = isFirst ? (this.lang === 'en' ? ' ✦ NEW!' : ' ✦ 首次发现！') : '';
-    this.showToast(eq + badge, resEl.accentColor);
+    const eq = this.elName(rec.a) + ' + ' + this.elName(rec.b) + '  →  ' + this.elName(rec.result);
+    this.showWhisper(eq);
     this._emitState();
 
     if (flight.onResult) flight.onResult(newOrb);
@@ -785,76 +762,59 @@
     if (flight.isNextMilestone && flight.nextStage) {
       this.worldStage = flight.nextStage.index;
       this.audio.evolve(this.worldStage);
-      this._addShockwave(L.cx, L.cy, '#F3C46B', L.rx * 1.45);
-      this._addShockwave(L.cx, L.cy, '#6DF7EF', L.rx * 1.15);
-      this._burstParticles(L.cx, L.cy - 18, el.accentColor, 34, 150);
-      this.pillars.push({ x: L.cx, y: L.cy, color: this.worldStage === 7 ? '#6DF7EF' : '#F3C46B', age: 0, duration: 1.15 });
+      this._addShockwave(L.cx, L.cy, '#9A7438', L.rx * 1.38);
+      this._burstParticles(L.cx, L.cy - 16, el.primaryColor, 28, 130);
+      this.pillars.push({ x: L.cx, y: L.cy, color: this.worldStage === 7 ? '#5BB5C5' : '#C89B54', age: 0, duration: 1.1 });
       if (this.worldStage === 7) {
         this.showFinaleBanner = true;
-        this.weatherCue = { type: 'star_tease', age: 0, duration: 4.5 };
       }
-      this.showToast(
+      this.showWhisper(
         this.lang === 'en'
-          ? '★ Stage ' + (this.worldStage + 1) + '/8 Awakened: ' + flight.nextStage.titleEn
-          : '★ 世界演化 · 阶段 ' + (this.worldStage + 1) + '/8 ' + flight.nextStage.titleZh,
-        '#F3C46B'
+          ? 'Chapter 0' + (this.worldStage + 1) + ' — ' + flight.nextStage.titleEn
+          : '第 0' + (this.worldStage + 1) + ' 幕 · ' + flight.nextStage.titleZh
       );
     } else if (flight.bonusEffect) {
-      const fresh = !this.bonusEffects.has(flight.bonusEffect);
       this.bonusEffects.add(flight.bonusEffect);
       this.audio.evolve(Math.min(this.worldStage + 1, 6));
-      this._addShockwave(L.cx, L.cy, el.accentColor, L.rx * 1.25);
-      this._burstParticles(L.cx, L.cy - 15, el.accentColor, 26, 120);
+      this._addShockwave(L.cx, L.cy, el.primaryColor, L.rx * 1.2);
+      this._burstParticles(L.cx, L.cy - 14, el.primaryColor, 22, 105);
       const sc = el.scenery ? (this.lang === 'en' ? el.scenery.en : el.scenery.zh) : this.elName(el.id);
-      this.showToast(
-        (fresh ? '✦ ' : '✓ ') + (this.lang === 'en' ? 'Scenery Lit: ' + sc : '点亮风景 · 「' + sc + '」'),
-        '#6DF7EF'
-      );
+      this.showWhisper(this.lang === 'en' ? 'Landmark — ' + sc : '风物点亮 · ' + sc);
     }
-
-    // Keep workbench friendly: if all orbs were spent and not in demo, gently ensure base water/fire/earth/wind can still be spawned via tray
     this._emitState();
   };
 
   GenesisWorkbench.prototype._triggerSynthesisVfx = function (el, x, y) {
     const vfx = el.vfx || { tier: 'subtle', weather: null };
-    const L = this._getLayout();
-
     if (vfx.tier === 'subtle') {
-      this._addShockwave(x, y, el.accentColor, 76);
-      this._burstParticles(x, y, el.primaryColor, 14, 95);
-      this._burstParticles(x, y, el.accentColor, 10, 120);
+      this._addShockwave(x, y, el.primaryColor, 72);
+      this._burstParticles(x, y, el.primaryColor, 14, 88);
     } else if (vfx.tier === 'iconic') {
-      this._addShockwave(x, y, '#F3C46B', 130);
-      this._addShockwave(x, y, el.accentColor, 95);
-      this._burstParticles(x, y, el.primaryColor, 22, 135);
-      this._burstParticles(x, y, '#F3C46B', 16, 160);
-      this.pillars.push({ x: x, y: y, color: el.accentColor, age: 0, duration: 0.9 });
+      this._addShockwave(x, y, '#9A7438', 124);
+      this._burstParticles(x, y, el.primaryColor, 22, 125);
+      this.pillars.push({ x: x, y: y, color: '#C89B54', age: 0, duration: 0.88 });
     } else {
-      // Weather & Celestial spectacle!
-      this._addShockwave(x, y, el.accentColor, 165);
-      this._burstParticles(x, y, el.accentColor, 28, 170);
-      this.pillars.push({ x: x, y: y, color: el.accentColor, age: 0, duration: 1.05 });
-
+      this._addShockwave(x, y, el.primaryColor, 155);
+      this._burstParticles(x, y, el.primaryColor, 26, 145);
+      this.pillars.push({ x: x, y: y, color: el.primaryColor, age: 0, duration: 0.96 });
       if (vfx.weather === 'lightning' || vfx.weather === 'storm') {
         this._spawnLightningStrike(x, y);
-        this.screenFlash = 0.55;
-        this.weatherCue = { type: vfx.weather, age: 0, duration: 3.4 };
+        this.screenFlash = 0.35;
+        this.weatherCue = { type: vfx.weather, age: 0, duration: 3.0 };
       } else if (vfx.weather) {
-        this.weatherCue = { type: vfx.weather, age: 0, duration: 3.8 };
+        this.weatherCue = { type: vfx.weather, age: 0, duration: 3.4 };
       }
     }
   };
 
   GenesisWorkbench.prototype._spawnLightningStrike = function (tx, ty) {
-    // 18-segment forked bolt descending from top sky to pedestal point!
-    const startX = tx + (Math.random() - 0.5) * 90;
-    const startY = 0;
+    const startX = tx + (Math.random() - 0.5) * 80;
+    const startY = 8;
     const segs = 18;
     const pts = [{ x: startX, y: startY }];
     for (let i = 1; i < segs; i++) {
       const t = i / segs;
-      const jitter = (1 - Math.abs(t - 0.5) * 1.4) * 34;
+      const jitter = (1 - Math.abs(t - 0.5) * 1.4) * 30;
       pts.push({
         x: lerp(startX, tx, t) + (Math.random() - 0.5) * jitter,
         y: lerp(startY, ty, t)
@@ -871,38 +831,37 @@
       let cx = o.x;
       let cy = o.y;
       for (let s = 0; s < 4; s++) {
-        cx += dir * (14 + Math.random() * 20);
-        cy += 16 + Math.random() * 22;
+        cx += dir * (12 + Math.random() * 18);
+        cy += 15 + Math.random() * 20;
         bPts.push({ x: cx, y: cy });
       }
       branches.push(bPts);
     }
-
-    this.lightningBolts.push({ pts: pts, branches: branches, age: 0, duration: 0.62 });
+    this.lightningBolts.push({ pts: pts, branches: branches, age: 0, duration: 0.65 });
   };
 
   GenesisWorkbench.prototype._addShockwave = function (x, y, color, maxR) {
-    this.shockwaves.push({ x: x, y: y, color: color, maxR: maxR, age: 0, duration: 0.62 });
+    this.shockwaves.push({ x: x, y: y, color: color, maxR: maxR, age: 0, duration: 0.68 });
   };
 
   GenesisWorkbench.prototype._burstParticles = function (x, y, color, count, speed) {
     for (let i = 0; i < count; i++) {
       const ang = Math.random() * Math.PI * 2;
-      const sp = (0.35 + Math.random() * 0.85) * speed;
+      const sp = (0.3 + Math.random() * 0.8) * speed;
       this.particles.push({
         x: x,
         y: y,
         vx: Math.cos(ang) * sp,
-        vy: Math.sin(ang) * sp - 18,
-        r: 1.5 + Math.random() * 2.8,
+        vy: Math.sin(ang) * sp - 14,
+        r: 1.4 + Math.random() * 2.4,
         color: color,
         age: 0,
-        duration: 0.45 + Math.random() * 0.55
+        duration: 0.5 + Math.random() * 0.55
       });
     }
   };
 
-  // --- Update & Render Loop ---
+  // --- Loop ---
   GenesisWorkbench.prototype._loop = function (ts) {
     const dt = this.lastTs ? Math.min((ts - this.lastTs) / 1000, 0.05) : 0.016;
     this.lastTs = ts;
@@ -913,10 +872,9 @@
   };
 
   GenesisWorkbench.prototype._update = function (dt) {
-    this.displayStage = lerp(this.displayStage, this.worldStage, Math.min(1, dt * 4.5));
-    if (this.screenFlash > 0) this.screenFlash = Math.max(0, this.screenFlash - dt * 1.9);
+    this.displayStage = lerp(this.displayStage, this.worldStage, Math.min(1, dt * 4.2));
+    if (this.screenFlash > 0) this.screenFlash = Math.max(0, this.screenFlash - dt * 1.8);
 
-    // Orbs spring & scale
     for (let i = 0; i < this.orbs.length; i++) {
       const o = this.orbs[i];
       o.scale = lerp(o.scale, 1.0, Math.min(1, dt * 8));
@@ -932,24 +890,31 @@
       }
     }
 
-    // Flights
     for (let i = this.flights.length - 1; i >= 0; i--) {
       const f = this.flights[i];
       f.t += dt / f.duration;
       const u = clamp(f.t, 0, 1);
       const ease = u * u * (3 - 2 * u);
-      const lift = Math.sin(u * Math.PI) * 52;
+      const lift = Math.sin(u * Math.PI) * 48;
       f.orbA.x = lerp(f.ax0, f.tx, ease);
       f.orbA.y = lerp(f.ay0, f.ty, ease) - lift;
-      if (Math.random() < 0.75) {
-        this._burstParticles(f.orbA.x, f.orbA.y, DATA.ELEMENT_BY_ID[f.orbA.elementId].accentColor, 1, 22);
-      }
+      this.trailPoints.push({
+        x: f.orbA.x,
+        y: f.orbA.y,
+        color: DATA.ELEMENT_BY_ID[f.orbA.elementId].primaryColor,
+        age: 0,
+        duration: 0.42
+      });
       if (f.kind === 'combine' && f.orbB) {
         f.orbB.x = lerp(f.bx0, f.tx, ease);
         f.orbB.y = lerp(f.by0, f.ty, ease) - lift;
-        if (Math.random() < 0.75) {
-          this._burstParticles(f.orbB.x, f.orbB.y, DATA.ELEMENT_BY_ID[f.orbB.elementId].accentColor, 1, 22);
-        }
+        this.trailPoints.push({
+          x: f.orbB.x,
+          y: f.orbB.y,
+          color: DATA.ELEMENT_BY_ID[f.orbB.elementId].primaryColor,
+          age: 0,
+          duration: 0.42
+        });
       }
       if (f.t >= 1) {
         this.flights.splice(i, 1);
@@ -958,7 +923,12 @@
       }
     }
 
-    // Particles
+    for (let i = this.trailPoints.length - 1; i >= 0; i--) {
+      const tp = this.trailPoints[i];
+      tp.age += dt;
+      if (tp.age >= tp.duration) this.trailPoints.splice(i, 1);
+    }
+
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.age += dt;
@@ -968,40 +938,36 @@
       }
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      p.vx *= 0.96;
-      p.vy *= 0.96;
+      p.vx *= 0.95;
+      p.vy *= 0.95;
     }
 
-    // Shockwaves
     for (let i = this.shockwaves.length - 1; i >= 0; i--) {
       const s = this.shockwaves[i];
       s.age += dt;
       if (s.age >= s.duration) this.shockwaves.splice(i, 1);
     }
 
-    // Pillars
     for (let i = this.pillars.length - 1; i >= 0; i--) {
       const pl = this.pillars[i];
       pl.age += dt;
       if (pl.age >= pl.duration) this.pillars.splice(i, 1);
     }
 
-    // Lightning bolts
     for (let i = this.lightningBolts.length - 1; i >= 0; i--) {
       const b = this.lightningBolts[i];
       b.age += dt;
       if (b.age >= b.duration) this.lightningBolts.splice(i, 1);
     }
 
-    // Weather cue
     if (this.weatherCue) {
       this.weatherCue.age += dt;
       if (this.weatherCue.age >= this.weatherCue.duration) this.weatherCue = null;
     }
 
-    if (this.statusToast) {
-      this.statusToast.age += dt;
-      if (this.statusToast.age >= this.statusToast.duration) this.statusToast = null;
+    if (this.whisperCaption) {
+      this.whisperCaption.age += dt;
+      if (this.whisperCaption.age >= this.whisperCaption.duration) this.whisperCaption = null;
     }
   };
 
@@ -1009,125 +975,134 @@
     const ctx = this.ctx;
     const L = this._getLayout();
     const t = this.time;
+    const cosmosMix = clamp((this.displayStage - 6), 0, 1);
+    const darkTheme = Math.max(this.nightMix, cosmosMix * 0.75);
 
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
+    // Completely frameless transparent canvas! Melts directly into page --bg
+    ctx.clearRect(0, 0, L.w, L.h);
 
-    // 1. Deep Cosmic Background Gradient (evolves richness at stage 7!)
-    const cosmosMix = clamp((this.displayStage - 6) * 1.0, 0, 1);
-    const bgGrad = ctx.createRadialGradient(L.cx, L.cy - 20, 20, L.cx, L.cy, Math.max(L.w, L.h) * 0.78);
-    if (cosmosMix > 0.05) {
-      bgGrad.addColorStop(0, '#142454');
-      bgGrad.addColorStop(0.45, '#0B132C');
-      bgGrad.addColorStop(1, '#050814');
-    } else {
-      bgGrad.addColorStop(0, '#101D38');
-      bgGrad.addColorStop(0.55, '#091022');
-      bgGrad.addColorStop(1, '#050812');
-    }
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, L.w, L.h);
+    // Stage 7 Soft Radial Celestial Halo (no hard box edges — melts to alpha 0!)
+    if (cosmosMix > 0.02 || this.bonusEffects.has('galaxy_orbit')) {
+      const haloA = Math.max(cosmosMix * 0.92, this.bonusEffects.has('galaxy_orbit') ? 0.25 : 0);
+      const maxR = Math.min(L.w * 0.48, L.rx * 1.85);
+      const cg = ctx.createRadialGradient(L.cx, L.cy - 18, 12, L.cx, L.cy - 18, maxR);
+      cg.addColorStop(0, 'rgba(13, 21, 44, ' + haloA + ')');
+      cg.addColorStop(0.62, 'rgba(16, 24, 46, ' + (haloA * 0.72) + ')');
+      cg.addColorStop(1, 'rgba(16, 24, 46, 0)');
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.arc(L.cx, L.cy - 18, maxR, 0, Math.PI * 2);
+      ctx.fill();
 
-    // Cosmic nebula wash at Stage 7 or galaxy bonus
-    if (cosmosMix > 0.05 || this.bonusEffects.has('galaxy_orbit')) {
-      const nebAlpha = Math.max(cosmosMix * 0.34, this.bonusEffects.has('galaxy_orbit') ? 0.16 : 0);
-      const neb = ctx.createRadialGradient(L.cx + L.rx * 0.5, L.cy - L.ry * 1.4, 10, L.cx, L.cy - 30, L.w * 0.55);
-      neb.addColorStop(0, 'rgba(136,80,234,' + nebAlpha + ')');
-      neb.addColorStop(0.45, 'rgba(38,108,210,' + (nebAlpha * 0.65) + ')');
-      neb.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = neb;
-      ctx.fillRect(0, 0, L.w, L.h);
-    }
-
-    // 2. Ambient Starfield (intensifies dramatically in Stage 7 Cosmic Finale!)
-    const starBoost = 0.45 + cosmosMix * 0.75 + (this.weatherCue && this.weatherCue.type === 'star_tease' ? 0.45 : 0);
-    for (let i = 0; i < this.ambientStars.length; i++) {
-      const s = this.ambientStars[i];
-      const tw = 0.45 + 0.55 * Math.sin(t * s.speed + s.phase);
-      const alpha = clamp(tw * starBoost * (i < 55 ? 0.85 : cosmosMix * 0.95 + 0.12), 0, 1);
-      if (alpha < 0.05) continue;
-      const sx = s.x * L.w;
-      const sy = s.y * L.h;
-      ctx.fillStyle = hexToRgba(s.hue, alpha);
-      if (s.fourPoint && (cosmosMix > 0.3 || i < 20)) {
-        const sr = s.r * (1.8 + cosmosMix * 1.2);
-        ctx.beginPath();
-        ctx.moveTo(sx, sy - sr * 1.6);
-        ctx.quadraticCurveTo(sx, sy, sx + sr * 1.6, sy);
-        ctx.quadraticCurveTo(sx, sy, sx, sy + sr * 1.6);
-        ctx.quadraticCurveTo(sx, sy, sx - sr * 1.6, sy);
-        ctx.quadraticCurveTo(sx, sy, sx, sy - sr * 1.6);
-        ctx.fill();
-      } else {
-        ctx.beginPath();
-        ctx.arc(sx, sy, s.r, 0, Math.PI * 2);
-        ctx.fill();
+      for (let i = 0; i < this.cosmosStars.length; i++) {
+        const st = this.cosmosStars[i];
+        const sr = st.dist * maxR * 0.92;
+        const sx = L.cx + Math.cos(st.ang + t * 0.03) * sr;
+        const sy = (L.cy - 18) + Math.sin(st.ang + t * 0.03) * sr * 0.72;
+        const tw = 0.4 + 0.6 * Math.sin(t * st.speed + st.phase);
+        ctx.fillStyle = 'rgba(245, 224, 174, ' + (tw * haloA * (1 - st.dist * 0.55)) + ')';
+        if (st.fourPoint) {
+          const z = st.r * 2.1;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy - z);
+          ctx.quadraticCurveTo(sx, sy, sx + z, sy);
+          ctx.quadraticCurveTo(sx, sy, sx, sy + z);
+          ctx.quadraticCurveTo(sx, sy, sx - z, sy);
+          ctx.quadraticCurveTo(sx, sy, sx, sy - z);
+          ctx.fill();
+        } else {
+          ctx.beginPath();
+          ctx.arc(sx, sy, st.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
     }
 
-    // 3. Back Sky Elements (Sun, Moon, Rainbow Arch, Astrolabe Outer Calibration Rings)
-    this._drawBackAstrolabeRings(ctx, L, t, cosmosMix);
-    this._drawSkyBonuses(ctx, L, t);
+    // 1. Hairline Architectural Astrolabe Compass
+    this._drawHairlineAstrolabe(ctx, L, t, darkTheme);
 
-    // 4. Celestial Pedestal Base & Rim
-    this._drawPedestal(ctx, L, t);
+    // 2. Sky Landmarks (Mineral Watercolor Rainbow, Sun, Moon)
+    this._drawSkyLandmarks(ctx, L, t, darkTheme);
 
-    // 5. Evolving Micro-World Diorama (Stages 0 → 7 + 15 Bonus Sceneries)
-    this._drawDiorama(ctx, L, t, cosmosMix);
+    // 3. Hand-Turned Travertine / Porcelain Platter Pedestal
+    this._drawCeramicPlatter(ctx, L, t, darkTheme, cosmosMix);
 
-    // 6. Front Tilted Golden Orbital Track (wrapping in front of the island like cover art!)
-    this._drawFrontOrbitalArc(ctx, L, t, cosmosMix);
+    // 4. Evolving Ceramic & Botanical Micro-World
+    this._drawMicroWorld(ctx, L, t, cosmosMix, darkTheme);
 
-    // 7. Light Pillars & Weather Spectacles
-    this._drawPillars(ctx, L);
-    this._drawWeatherCue(ctx, L, t);
+    // 5. Front Brass Armillary Meridian Arc
+    this._drawFrontArmillaryArc(ctx, L, t);
+
+    // 6. VFX, Ink Trails, Lightning, Particles
+    this._drawPillars(ctx);
+    this._drawWeatherCue(ctx, L, t, darkTheme);
     this._drawLightningBolts(ctx);
-
-    // 8. Magnetic Attraction Arcs & Pedestal Drop Target Prompt
-    this._drawMagneticCue(ctx, L, t);
-
-    // 9. Shockwaves & Particles
+    this._drawTrailPoints(ctx);
+    this._drawMagneticInkArc(ctx, L, t, darkTheme);
     this._drawShockwaves(ctx);
     this._drawParticles(ctx);
 
-    // 10. Floating Element Orbs (front crescent)
-    this._drawOrbs(ctx, L, t);
+    // 7. Tactile Glazed Ceramic / Glass Orbs with Soft Ambient Drop Shadows
+    this._drawCeramicOrbs(ctx, L, t, darkTheme);
 
-    // 11. Lightning atmospheric flash overlay
     if (this.screenFlash > 0.01) {
-      ctx.fillStyle = 'rgba(218, 200, 255, ' + (this.screenFlash * 0.32) + ')';
+      ctx.fillStyle = 'rgba(255, 250, 240, ' + (this.screenFlash * 0.38) + ')';
       ctx.fillRect(0, 0, L.w, L.h);
     }
 
-    // 12. Cosmic Finale poetic caption or toast
-    this._drawOverlayBanners(ctx, L);
+    // 8. Whisper-Quiet Floating Serif Inscription (no boxed toast!)
+    this._drawWhisperInscription(ctx, L, darkTheme, cosmosMix);
 
     ctx.restore();
   };
 
-  GenesisWorkbench.prototype._drawBackAstrolabeRings = function (ctx, L, t, cosmosMix) {
+  GenesisWorkbench.prototype._drawHairlineAstrolabe = function (ctx, L, t, darkTheme) {
+    const inkRgba = darkTheme > 0.5 ? 'rgba(242, 237, 228, ' : 'rgba(23, 22, 20, ';
+    const brassRgba = 'rgba(154, 116, 56, ';
+
     ctx.save();
-    ctx.translate(L.cx, L.cy - 18);
-    const outerR = L.rx * (1.12 + cosmosMix * 0.16);
-    ctx.strokeStyle = 'rgba(243, 196, 107, ' + (0.16 + cosmosMix * 0.18) + ')';
-    ctx.lineWidth = 1;
+    ctx.translate(L.cx, L.cy - 14);
+    const outerR = L.rx * 1.15;
+
+    // Fine architectural outer ring
+    ctx.strokeStyle = inkRgba + '0.13)';
+    ctx.lineWidth = 0.8;
     ctx.beginPath();
     ctx.arc(0, 0, outerR, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.strokeStyle = 'rgba(109, 247, 239, ' + (0.11 + cosmosMix * 0.16) + ')';
-    ctx.setLineDash([3, 7]);
+    // Inner dashed brass meridian
+    ctx.strokeStyle = brassRgba + '0.28)';
+    ctx.lineWidth = 0.8;
+    ctx.setLineDash([2, 6]);
     ctx.beginPath();
-    ctx.arc(0, 0, outerR * 1.11, 0, Math.PI * 2);
+    ctx.arc(0, 0, outerR * 1.07, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Rotating graduation ticks
-    ctx.rotate(t * 0.06);
-    for (let i = 0; i < 24; i++) {
-      const a = (i / 24) * Math.PI * 2;
-      const len = i % 6 === 0 ? 9 : 4;
-      ctx.strokeStyle = i % 6 === 0 ? 'rgba(243, 196, 107, 0.45)' : 'rgba(243, 196, 107, 0.18)';
+    // Crosshairs
+    ctx.strokeStyle = inkRgba + '0.07)';
+    ctx.lineWidth = 0.6;
+    ctx.beginPath();
+    ctx.moveTo(-outerR * 1.16, 0);
+    ctx.lineTo(-outerR * 0.96, 0);
+    ctx.moveTo(outerR * 0.96, 0);
+    ctx.lineTo(outerR * 1.16, 0);
+    ctx.moveTo(0, -outerR * 1.14);
+    ctx.lineTo(0, -outerR * 0.96);
+    ctx.stroke();
+
+    // Slowly rotating 48-tick vernier scale
+    ctx.rotate(t * 0.04);
+    for (let i = 0; i < 48; i++) {
+      const a = (i / 48) * Math.PI * 2;
+      const major = i % 12 === 0;
+      const mid = i % 4 === 0;
+      const len = major ? 9 : mid ? 5 : 2.5;
+      ctx.strokeStyle = major ? brassRgba + '0.55)' : inkRgba + '0.14)';
+      ctx.lineWidth = major ? 1.0 : 0.65;
       ctx.beginPath();
       ctx.moveTo(Math.cos(a) * (outerR - len), Math.sin(a) * (outerR - len));
       ctx.lineTo(Math.cos(a) * outerR, Math.sin(a) * outerR);
@@ -1135,198 +1110,167 @@
     }
     ctx.restore();
 
-    // Back half of tilted golden star orbit
+    // Back half of tilted brass armillary orbit
     ctx.save();
-    ctx.translate(L.cx, L.cy - 22);
-    ctx.rotate(-0.22);
-    ctx.strokeStyle = 'rgba(243, 196, 107, ' + (0.28 + cosmosMix * 0.34) + ')';
-    ctx.lineWidth = 1.25;
+    ctx.translate(L.cx, L.cy - 18);
+    ctx.rotate(-0.20);
+    ctx.strokeStyle = 'rgba(154, 116, 56, 0.36)';
+    ctx.lineWidth = 1.0;
     ctx.beginPath();
-    ctx.ellipse(0, 0, L.rx * 1.26, L.ry * 0.85, 0, Math.PI, Math.PI * 2);
+    ctx.ellipse(0, 0, L.rx * 1.28, L.ry * 0.84, 0, Math.PI, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
   };
 
-  GenesisWorkbench.prototype._drawSkyBonuses = function (ctx, L, t) {
-    // Rainbow Arch (bonus effect or transient weather cue)
+  GenesisWorkbench.prototype._drawSkyLandmarks = function (ctx, L, t, darkTheme) {
+    // Mineral Pigment 7-Band Rainbow Arch
     const showRainbow = this.bonusEffects.has('rainbow_arch') || (this.weatherCue && this.weatherCue.type === 'rainbow');
     if (showRainbow) {
       const alpha = this.bonusEffects.has('rainbow_arch')
-        ? 0.84
-        : Math.sin(clamp(this.weatherCue.age / this.weatherCue.duration, 0, 1) * Math.PI) * 0.92;
-      const colors = ['#FF4D6D', '#FF9248', '#FFE156', '#4CE088', '#38C6FF', '#6F7BF7', '#B66DFF'];
+        ? 0.68
+        : Math.sin(clamp(this.weatherCue.age / this.weatherCue.duration, 0, 1) * Math.PI) * 0.78;
+      const pigments = ['#C84B31', '#D97F43', '#DFB65B', '#589C7E', '#3A7CA5', '#495E9C', '#865B96'];
       ctx.save();
       ctx.globalAlpha = alpha;
       const baseR = L.rx * 0.88;
-      for (let i = 0; i < colors.length; i++) {
-        ctx.strokeStyle = colors[i];
-        ctx.lineWidth = 4.2;
+      for (let i = 0; i < pigments.length; i++) {
+        ctx.strokeStyle = pigments[i];
+        ctx.lineWidth = 3.2;
         ctx.beginPath();
-        ctx.arc(L.cx, L.cy + 8, baseR - i * 4.3, Math.PI * 1.07, Math.PI * 1.93);
+        ctx.arc(L.cx, L.cy + 8, baseR - i * 3.6, Math.PI * 1.08, Math.PI * 1.92);
         ctx.stroke();
       }
       ctx.restore();
     }
 
-    // Sun Halo
+    // Gold-Leaf Solar Disc
     if (this.bonusEffects.has('sun_halo') || (this.weatherCue && this.weatherCue.type === 'sunburst')) {
       const sx = L.cx - L.rx * 0.72;
-      const sy = L.cy - L.ry * 2.25;
-      const sg = ctx.createRadialGradient(sx, sy, 4, sx, sy, 46);
-      sg.addColorStop(0, '#FFF8BE');
-      sg.addColorStop(0.35, 'rgba(255, 168, 52, 0.85)');
-      sg.addColorStop(1, 'rgba(255, 168, 52, 0)');
+      const sy = L.cy - L.ry * 2.18;
+      const sg = ctx.createRadialGradient(sx, sy, 3, sx, sy, 38);
+      sg.addColorStop(0, 'rgba(230, 178, 86, 0.65)');
+      sg.addColorStop(1, 'rgba(230, 178, 86, 0)');
       ctx.fillStyle = sg;
       ctx.beginPath();
-      ctx.arc(sx, sy, 46, 0, Math.PI * 2);
+      ctx.arc(sx, sy, 38, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#FFF7B8';
+      ctx.fillStyle = '#D99B38';
       ctx.beginPath();
-      ctx.arc(sx, sy, 13, 0, Math.PI * 2);
+      ctx.arc(sx, sy, 10.5, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Moon Reflection
+    // Silver-Porcelain Crescent Moon
     if (this.bonusEffects.has('moon_reflection')) {
       const mx = L.cx + L.rx * 0.74;
-      const my = L.cy - L.ry * 2.15;
-      const mg = ctx.createRadialGradient(mx, my, 4, mx, my, 36);
-      mg.addColorStop(0, 'rgba(210, 224, 255, 0.55)');
-      mg.addColorStop(1, 'rgba(170, 185, 247, 0)');
-      ctx.fillStyle = mg;
+      const my = L.cy - L.ry * 2.12;
+      ctx.save();
+      ctx.fillStyle = darkTheme > 0.4 ? '#EAE4D7' : '#8C857A';
       ctx.beginPath();
-      ctx.arc(mx, my, 36, 0, Math.PI * 2);
+      ctx.arc(mx, my, 10.5, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#EBF2FF';
+      ctx.globalCompositeOperation = 'destination-out';
       ctx.beginPath();
-      ctx.arc(mx, my, 12, 0, Math.PI * 2);
+      ctx.arc(mx + 4.5, my - 2.5, 9, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#0D1731';
-      ctx.beginPath();
-      ctx.arc(mx + 5, my - 3, 10, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.restore();
     }
   };
 
-  GenesisWorkbench.prototype._drawPedestal = function (ctx, L, t) {
+  GenesisWorkbench.prototype._drawCeramicPlatter = function (ctx, L, t, darkTheme, cosmosMix) {
     const coreHighlight = (this.dragging && this.dragging.overCore) || this.hoverCore;
+    const nightPlatter = Math.max(darkTheme * 0.85, cosmosMix * 0.9);
 
-    // Soft under-shadow
     ctx.save();
-    const sh = ctx.createRadialGradient(L.cx, L.cy + 26, L.rx * 0.2, L.cx, L.cy + 26, L.rx * 1.25);
-    sh.addColorStop(0, 'rgba(0, 0, 0, 0.65)');
+    // Soft museum drop shadow on warm alabaster surface
+    const sh = ctx.createRadialGradient(L.cx, L.cy + 22, L.rx * 0.15, L.cx, L.cy + 24, L.rx * 1.18);
+    sh.addColorStop(0, nightPlatter > 0.5 ? 'rgba(0, 0, 0, 0.55)' : 'rgba(38, 32, 24, 0.14)');
+    sh.addColorStop(0.65, nightPlatter > 0.5 ? 'rgba(0, 0, 0, 0.22)' : 'rgba(38, 32, 24, 0.05)');
     sh.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = sh;
     ctx.beginPath();
-    ctx.ellipse(L.cx, L.cy + 28, L.rx * 1.22, L.ry * 1.15, 0, 0, Math.PI * 2);
+    ctx.ellipse(L.cx, L.cy + 24, L.rx * 1.18, L.ry * 1.18, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Pedestal side bevel
-    ctx.fillStyle = '#0B1326';
+    // Stoneware platter thickness bevel
+    ctx.fillStyle = nightPlatter > 0.5 ? '#161B29' : '#D5CCB9';
     ctx.beginPath();
-    ctx.ellipse(L.cx, L.cy + 14, L.rx, L.ry, 0, 0, Math.PI * 2);
+    ctx.ellipse(L.cx, L.cy + 11, L.rx, L.ry, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = coreHighlight ? '#6DF7EF' : 'rgba(231, 172, 81, 0.72)';
-    ctx.lineWidth = coreHighlight ? 2.6 : 2;
-    ctx.beginPath();
-    ctx.ellipse(L.cx, L.cy + 14, L.rx, L.ry, 0, 0, Math.PI);
-    ctx.stroke();
 
-    // Pedestal top obsidian brass deck
-    const deckGrad = ctx.createRadialGradient(L.cx, L.cy - 6, 10, L.cx, L.cy, L.rx);
-    deckGrad.addColorStop(0, '#162749');
-    deckGrad.addColorStop(0.76, '#101B34');
-    deckGrad.addColorStop(1, '#0C1427');
-    ctx.fillStyle = deckGrad;
+    // Platter upper surface (warm travertine / porcelain in daylight, obsidian-slate in cosmic finale)
+    const topGrad = ctx.createRadialGradient(L.cx - L.rx * 0.2, L.cy - 10, 10, L.cx, L.cy, L.rx);
+    if (nightPlatter > 0.5) {
+      topGrad.addColorStop(0, '#1F283D');
+      topGrad.addColorStop(1, '#121726');
+    } else {
+      topGrad.addColorStop(0, '#FAF7F0');
+      topGrad.addColorStop(0.75, '#EAE3D3');
+      topGrad.addColorStop(1, '#DFD6C3');
+    }
+    ctx.fillStyle = topGrad;
     ctx.beginPath();
     ctx.ellipse(L.cx, L.cy, L.rx, L.ry, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Outer brass ring
-    ctx.strokeStyle = coreHighlight ? '#6DF7EF' : '#E7AC51';
-    ctx.lineWidth = coreHighlight ? 2.5 : 1.8;
+    // Muted brass outer & inner inlay hairlines
+    ctx.strokeStyle = coreHighlight ? '#C84B31' : 'rgba(154, 116, 56, 0.72)';
+    ctx.lineWidth = coreHighlight ? 1.8 : 1.15;
     ctx.beginPath();
     ctx.ellipse(L.cx, L.cy, L.rx, L.ry, 0, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Inner alchemy track & cyan diamond inlays
-    ctx.strokeStyle = 'rgba(231, 172, 81, 0.42)';
-    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = 'rgba(154, 116, 56, 0.35)';
+    ctx.lineWidth = 0.8;
     ctx.beginPath();
     ctx.ellipse(L.cx, L.cy, L.rx * 0.87, L.ry * 0.85, 0, 0, Math.PI * 2);
     ctx.stroke();
 
+    // 8 tiny brass diamond compass inlays
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2 + 0.19;
       const dx = L.cx + Math.cos(a) * L.rx * 0.935;
       const dy = L.cy + Math.sin(a) * L.ry * 0.92;
-      ctx.fillStyle = i % 2 === 0 ? '#6DF7EF' : '#F3C46B';
+      ctx.fillStyle = i % 2 === 0 ? '#9A7438' : '#C84B31';
       ctx.beginPath();
-      ctx.moveTo(dx, dy - 3.5);
-      ctx.lineTo(dx + 5, dy);
-      ctx.lineTo(dx, dy + 3.5);
-      ctx.lineTo(dx - 5, dy);
+      ctx.moveTo(dx, dy - 2.6);
+      ctx.lineTo(dx + 3.8, dy);
+      ctx.lineTo(dx, dy + 2.6);
+      ctx.lineTo(dx - 3.8, dy);
       ctx.closePath();
       ctx.fill();
-    }
-
-    // Core pulse ring when dragging orb toward world or stage 0 idle
-    if (coreHighlight || this.worldStage === 0) {
-      const pulse = 0.55 + 0.45 * Math.sin(t * 3.4);
-      ctx.strokeStyle = coreHighlight
-        ? 'rgba(109, 247, 239, ' + (0.6 + 0.4 * pulse) + ')'
-        : 'rgba(243, 196, 107, ' + (0.25 + 0.3 * pulse) + ')';
-      ctx.lineWidth = coreHighlight ? 3 : 1.6;
-      ctx.beginPath();
-      ctx.ellipse(L.cx, L.cy, L.rx * (0.55 + pulse * 0.05), L.ry * (0.55 + pulse * 0.05), 0, 0, Math.PI * 2);
-      ctx.stroke();
     }
     ctx.restore();
   };
 
-  GenesisWorkbench.prototype._drawDiorama = function (ctx, L, t, cosmosMix) {
+  GenesisWorkbench.prototype._drawMicroWorld = function (ctx, L, t, cosmosMix, darkTheme) {
     const s = this.displayStage;
     const seaRx = L.rx * 0.82;
     const seaRy = L.ry * 0.80;
 
-    // Stage 0 Void Glow & Celestial Alchemy Sigil
+    // Stage 0: Sacred Brass Geometry & Floating Celadon Seed
     if (s < 0.95) {
       const voidA = clamp(1 - s, 0, 1);
       ctx.save();
       ctx.globalAlpha = voidA;
-      const vg = ctx.createRadialGradient(L.cx, L.cy, 4, L.cx, L.cy, seaRx * 0.82);
-      vg.addColorStop(0, 'rgba(109, 247, 239, 0.32)');
-      vg.addColorStop(0.45, 'rgba(243, 196, 107, 0.14)');
-      vg.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = vg;
-      ctx.beginPath();
-      ctx.ellipse(L.cx, L.cy, seaRx * 0.82, seaRy * 0.82, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Rotating inner alchemy compass geometry
-      ctx.strokeStyle = 'rgba(109, 247, 239, 0.36)';
-      ctx.lineWidth = 1.1;
+      ctx.strokeStyle = 'rgba(154, 116, 56, 0.36)';
+      ctx.lineWidth = 0.85;
       for (let k = 0; k < 6; k++) {
-        const a = t * 0.25 + (k / 6) * Math.PI * 2;
-        const a2 = a + Math.PI * 2 / 3;
+        const a = t * 0.2 + (k / 6) * Math.PI * 2;
+        const a2 = a + (Math.PI * 2) / 3;
         ctx.beginPath();
-        ctx.moveTo(L.cx + Math.cos(a) * seaRx * 0.52, L.cy + Math.sin(a) * seaRy * 0.52);
-        ctx.lineTo(L.cx + Math.cos(a2) * seaRx * 0.52, L.cy + Math.sin(a2) * seaRy * 0.52);
+        ctx.moveTo(L.cx + Math.cos(a) * seaRx * 0.56, L.cy + Math.sin(a) * seaRy * 0.56);
+        ctx.lineTo(L.cx + Math.cos(a2) * seaRx * 0.56, L.cy + Math.sin(a2) * seaRy * 0.56);
         ctx.stroke();
       }
-
-      // Floating translucent crystal seed hovering above empty pedestal
-      const seedY = L.cy - 34 + Math.sin(t * 2.2) * 5;
-      const sg = ctx.createRadialGradient(L.cx, seedY, 2, L.cx, seedY, 26);
-      sg.addColorStop(0, 'rgba(255, 255, 255, 0.9)');
-      sg.addColorStop(0.35, 'rgba(109, 247, 239, 0.55)');
-      sg.addColorStop(1, 'rgba(109, 247, 239, 0)');
-      ctx.fillStyle = sg;
+      const seedY = L.cy - 28 + Math.sin(t * 2.0) * 4;
+      // Soft shadow on porcelain
+      ctx.fillStyle = 'rgba(23, 22, 20, 0.10)';
       ctx.beginPath();
-      ctx.arc(L.cx, seedY, 26, 0, Math.PI * 2);
+      ctx.ellipse(L.cx, L.cy, 10, 3.8, 0, 0, Math.PI * 2);
       ctx.fill();
-
-      ctx.fillStyle = '#B8FCFF';
+      // Floating celadon-brass polyhedron seed
+      ctx.fillStyle = '#4B8F8C';
       ctx.beginPath();
       ctx.moveTo(L.cx, seedY - 12);
       ctx.lineTo(L.cx + 8, seedY);
@@ -1334,78 +1278,78 @@
       ctx.lineTo(L.cx - 8, seedY);
       ctx.closePath();
       ctx.fill();
+      ctx.strokeStyle = '#9A7438';
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
       ctx.restore();
     }
 
-    // Stage 1+: Luminous Ocean & Ripples
+    // Stage 1+: Kiln-Cobalt & Celadon Glazed Sea
     if (s > 0.05) {
       const seaA = clamp(s, 0, 1);
       ctx.save();
       ctx.globalAlpha = seaA;
       const og = ctx.createRadialGradient(L.cx - seaRx * 0.18, L.cy - seaRy * 0.2, 8, L.cx, L.cy, seaRx);
-      og.addColorStop(0, '#4EE3EC');
-      og.addColorStop(0.55, '#1997D4');
-      og.addColorStop(1, '#0C529E');
+      og.addColorStop(0, '#7AC2C4');
+      og.addColorStop(0.55, '#2E729D');
+      og.addColorStop(1, '#1C4973');
       ctx.fillStyle = og;
       ctx.beginPath();
       ctx.ellipse(L.cx, L.cy, seaRx, seaRy, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Animated ripples
       const waveCount = this.bonusEffects.has('ocean_waves') ? 4 : 2;
       for (let w = 0; w < waveCount; w++) {
-        const phase = (t * 0.42 + w / waveCount) % 1;
-        ctx.strokeStyle = 'rgba(180, 252, 255, ' + ((1 - phase) * 0.48) + ')';
-        ctx.lineWidth = this.bonusEffects.has('ocean_waves') ? 1.8 : 1.2;
+        const phase = (t * 0.35 + w / waveCount) % 1;
+        ctx.strokeStyle = 'rgba(244, 240, 232, ' + ((1 - phase) * 0.44) + ')';
+        ctx.lineWidth = 1.0;
         ctx.beginPath();
         ctx.ellipse(L.cx, L.cy, seaRx * (0.28 + phase * 0.68), seaRy * (0.28 + phase * 0.68), 0, 0, Math.PI * 2);
         ctx.stroke();
       }
 
-      // Bonus: Orbiting Fish School
       if (this.bonusEffects.has('fish_school')) {
         for (let f = 0; f < 5; f++) {
-          const fa = t * 1.15 + f * 0.34;
+          const fa = t * 1.05 + f * 0.36;
           const fx = L.cx + Math.cos(fa) * seaRx * 0.74;
           const fy = L.cy + Math.sin(fa) * seaRy * 0.74;
-          ctx.fillStyle = '#FFE3A3';
+          ctx.fillStyle = '#F2C98A';
           ctx.beginPath();
-          ctx.ellipse(fx, fy, 4, 1.8, fa + Math.PI * 0.5, 0, Math.PI * 2);
+          ctx.ellipse(fx, fy, 3.6, 1.5, fa + Math.PI * 0.5, 0, Math.PI * 2);
           ctx.fill();
         }
       }
       ctx.restore();
     }
 
-    // Stage 2+: Rising Faceted Island & Twin Peaks
+    // Stage 2+: Stoneware Faceted Mountain Island
     if (s > 1.05) {
       const isleT = clamp(s - 1, 0, 1);
-      const greenT = clamp(s - 3, 0, 1); // turns verdant at stage 4
+      const greenT = clamp(s - 3, 0, 1);
       ctx.save();
       ctx.globalAlpha = isleT;
-      const liftY = (1 - isleT) * 28;
+      const liftY = (1 - isleT) * 24;
 
-      // Sandy beach rim
-      ctx.fillStyle = '#E5C47B';
+      // Travertine sand shore
+      ctx.fillStyle = '#DFC699';
       ctx.beginPath();
       ctx.ellipse(L.cx, L.cy - 2 + liftY, seaRx * 0.68, seaRy * 0.64, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Island terrain dome (shifts from stony ochre/teal to vibrant emerald green!)
-      const domeColor = greenT > 0.35 ? '#2EA067' : '#5F786D';
-      const domeDark = greenT > 0.35 ? '#1D6B4A' : '#43555A';
-      const dg = ctx.createLinearGradient(L.cx - seaRx * 0.6, L.cy - 30, L.cx + seaRx * 0.6, L.cy + 20);
-      dg.addColorStop(0, domeColor);
-      dg.addColorStop(1, domeDark);
+      // Botanical moss / stoneware island base
+      const domeLight = greenT > 0.35 ? '#4C8565' : '#857E73';
+      const domeShade = greenT > 0.35 ? '#2F5C45' : '#5E584F';
+      const dg = ctx.createLinearGradient(L.cx - seaRx * 0.6, L.cy - 26, L.cx + seaRx * 0.6, L.cy + 18);
+      dg.addColorStop(0, domeLight);
+      dg.addColorStop(1, domeShade);
       ctx.fillStyle = dg;
       ctx.beginPath();
       ctx.ellipse(L.cx, L.cy - 6 + liftY, seaRx * 0.62, seaRy * 0.55, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Main Twin Mountain Peaks (low-poly style!)
-      const pkH = (L.compact ? 58 : 78) * isleT;
-      // Left-center major peak
-      ctx.fillStyle = '#536275';
+      const pkH = (L.compact ? 54 : 74) * isleT;
+      // Shaded east facet
+      ctx.fillStyle = '#57534C';
       ctx.beginPath();
       ctx.moveTo(L.cx - seaRx * 0.34, L.cy - 8 + liftY);
       ctx.lineTo(L.cx - seaRx * 0.05, L.cy - 12 - pkH + liftY);
@@ -1413,8 +1357,8 @@
       ctx.closePath();
       ctx.fill();
 
-      // Lit sunlit facet
-      ctx.fillStyle = '#73859C';
+      // Sunlit west stoneware facet
+      ctx.fillStyle = '#7E786E';
       ctx.beginPath();
       ctx.moveTo(L.cx - seaRx * 0.34, L.cy - 8 + liftY);
       ctx.lineTo(L.cx - seaRx * 0.05, L.cy - 12 - pkH + liftY);
@@ -1422,8 +1366,8 @@
       ctx.closePath();
       ctx.fill();
 
-      // Snow cap
-      ctx.fillStyle = '#EEF6FF';
+      // Unglazed white porcelain snow cap
+      ctx.fillStyle = '#F7F4EE';
       ctx.beginPath();
       ctx.moveTo(L.cx - seaRx * 0.145, L.cy - 12 - pkH * 0.66 + liftY);
       ctx.lineTo(L.cx - seaRx * 0.05, L.cy - 12 - pkH + liftY);
@@ -1432,9 +1376,9 @@
       ctx.closePath();
       ctx.fill();
 
-      // Right secondary peak (turns into glowing Volcano if volcano_embers lit!)
+      // Secondary peak / Terracotta Volcano
       const rpkH = pkH * 0.68;
-      ctx.fillStyle = this.bonusEffects.has('volcano_embers') ? '#6E322C' : '#49576B';
+      ctx.fillStyle = this.bonusEffects.has('volcano_embers') ? '#6E3B30' : '#635E56';
       ctx.beginPath();
       ctx.moveTo(L.cx + seaRx * 0.02, L.cy - 6 + liftY);
       ctx.lineTo(L.cx + seaRx * 0.24, L.cy - 10 - rpkH + liftY);
@@ -1445,23 +1389,15 @@
       if (this.bonusEffects.has('volcano_embers')) {
         const vx = L.cx + seaRx * 0.24;
         const vy = L.cy - 10 - rpkH + liftY;
-        const lg = ctx.createRadialGradient(vx, vy, 2, vx, vy, 26);
-        lg.addColorStop(0, '#FFE066');
-        lg.addColorStop(0.45, 'rgba(255, 92, 34, 0.75)');
-        lg.addColorStop(1, 'rgba(255, 92, 34, 0)');
-        ctx.fillStyle = lg;
-        ctx.beginPath();
-        ctx.arc(vx, vy, 26, 0, Math.PI * 2);
-        ctx.fill();
         for (let e = 0; e < 5; e++) {
-          const et = (t * 0.8 + e * 0.2) % 1;
-          ctx.fillStyle = 'rgba(255, 196, 80, ' + (1 - et) + ')';
+          const et = (t * 0.75 + e * 0.2) % 1;
+          ctx.fillStyle = 'rgba(200, 75, 49, ' + (1 - et) + ')';
           ctx.beginPath();
-          ctx.arc(vx + Math.sin(t * 4 + e) * 7, vy - et * 32, 2.2 * (1 - et * 0.5), 0, Math.PI * 2);
+          ctx.arc(vx + Math.sin(t * 3.5 + e) * 6, vy - et * 28, 2.0, 0, Math.PI * 2);
           ctx.fill();
         }
       } else {
-        ctx.fillStyle = '#E5F1FF';
+        ctx.fillStyle = '#F3EFE7';
         ctx.beginPath();
         ctx.moveTo(L.cx + seaRx * 0.16, L.cy - 10 - rpkH * 0.68 + liftY);
         ctx.lineTo(L.cx + seaRx * 0.24, L.cy - 10 - rpkH + liftY);
@@ -1470,41 +1406,31 @@
         ctx.fill();
       }
 
-      // Winding waterfall/stream at stage 3+
       if (s >= 2.6) {
-        ctx.strokeStyle = '#53D8FF';
-        ctx.lineWidth = 4;
+        ctx.strokeStyle = '#73BCC4';
+        ctx.lineWidth = 3.2;
         ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.moveTo(L.cx - seaRx * 0.03, L.cy - 22 + liftY);
+        ctx.moveTo(L.cx - seaRx * 0.03, L.cy - 20 + liftY);
         ctx.quadraticCurveTo(L.cx - seaRx * 0.16, L.cy - 2 + liftY, L.cx - seaRx * 0.22, L.cy + seaRy * 0.34 + liftY);
         ctx.stroke();
       }
 
-      // Bonus: Amethyst Crystal Cluster
       if (this.bonusEffects.has('crystal_cluster')) {
         const cxp = L.cx - seaRx * 0.36;
         const cyp = L.cy - 4 + liftY;
-        ctx.fillStyle = '#C96BFF';
+        ctx.fillStyle = '#8F5B9C';
         ctx.beginPath();
-        ctx.moveTo(cxp - 6, cyp);
-        ctx.lineTo(cxp - 1, cyp - 20);
-        ctx.lineTo(cxp + 5, cyp);
-        ctx.closePath();
-        ctx.fill();
-        ctx.fillStyle = '#FFD3FA';
-        ctx.beginPath();
-        ctx.moveTo(cxp + 2, cyp + 2);
-        ctx.lineTo(cxp + 8, cyp - 13);
-        ctx.lineTo(cxp + 12, cyp + 2);
+        ctx.moveTo(cxp - 5, cyp);
+        ctx.lineTo(cxp - 1, cyp - 18);
+        ctx.lineTo(cxp + 4, cyp);
         ctx.closePath();
         ctx.fill();
       }
-
       ctx.restore();
     }
 
-    // Stage 4+: Stylized Pine Trees & Wildflowers
+    // Stage 4+: Botanical Cypress & Pine Grove
     if (s > 3.05) {
       const fA = clamp(s - 3, 0, 1);
       ctx.save();
@@ -1524,73 +1450,66 @@
         const tr = trees[i];
         const tx = L.cx + tr.dx * seaRx;
         const ty = L.cy + tr.dy * seaRy;
-        const sway = Math.sin(t * 2 + i) * 1.4;
-        const th = 19 * tr.sc * fA;
-        ctx.fillStyle = '#5D3C27';
-        ctx.fillRect(tx - 1.5, ty - 4, 3, 6);
-        ctx.fillStyle = i % 2 === 0 ? '#1F7A52' : '#2C9D65';
+        const sway = Math.sin(t * 1.8 + i) * 1.2;
+        const th = 18 * tr.sc * fA;
+        ctx.fillStyle = '#5C4433';
+        ctx.fillRect(tx - 1.2, ty - 4, 2.4, 5);
+        ctx.fillStyle = i % 2 === 0 ? '#28523E' : '#3A6E53';
         ctx.beginPath();
-        ctx.moveTo(tx - 7 * tr.sc, ty - 3);
+        ctx.moveTo(tx - 6.5 * tr.sc, ty - 3);
         ctx.lineTo(tx + sway, ty - 3 - th);
-        ctx.lineTo(tx + 7 * tr.sc, ty - 3);
+        ctx.lineTo(tx + 6.5 * tr.sc, ty - 3);
         ctx.closePath();
         ctx.fill();
       }
-
       if (this.bonusEffects.has('flower_meadow')) {
-        const fl = [[-0.28, 0.14, '#FF6FA5'], [-0.18, 0.22, '#FFE066'], [0.05, 0.18, '#FF8AC6'], [0.21, 0.20, '#FFF199'], [-0.36, 0.18, '#FF75A0']];
+        const fl = [[-0.28, 0.14, '#C84B31'], [-0.18, 0.22, '#D99B38'], [0.05, 0.18, '#C86D7C'], [0.21, 0.20, '#DFB65B']];
         for (let i = 0; i < fl.length; i++) {
           ctx.fillStyle = fl[i][2];
           ctx.beginPath();
-          ctx.arc(L.cx + fl[i][0] * seaRx, L.cy + fl[i][1] * seaRy, 2.7, 0, Math.PI * 2);
+          ctx.arc(L.cx + fl[i][0] * seaRx, L.cy + fl[i][1] * seaRy, 2.4, 0, Math.PI * 2);
           ctx.fill();
         }
       }
       ctx.restore();
     }
 
-    // Stage 5+: Spirit Deer & Orbiting Birds
+    // Stage 5+: Spirit Stag & Ink-Stroke Seabirds
     if (s > 4.05) {
       const lA = clamp(s - 4, 0, 1);
       ctx.save();
       ctx.globalAlpha = lA;
-      // Glowing spirit deer silhouette near western meadow
-      const deerX = L.cx - seaRx * 0.29 + Math.sin(t * 1.4) * 5;
-      const deerY = L.cy + seaRy * 0.04 - Math.abs(Math.sin(t * 2.8)) * 3.5;
-      ctx.fillStyle = this.bonusEffects.has('creature_companion') ? '#D79BFF' : '#89FFF3';
-      ctx.shadowColor = '#89FFF3';
-      ctx.shadowBlur = 8;
+      const deerX = L.cx - seaRx * 0.29 + Math.sin(t * 1.3) * 4.5;
+      const deerY = L.cy + seaRy * 0.04 - Math.abs(Math.sin(t * 2.6)) * 3;
+      ctx.fillStyle = '#F7F2E7';
       ctx.beginPath();
-      ctx.ellipse(deerX, deerY, 5.5, 3.2, 0, 0, Math.PI * 2);
+      ctx.ellipse(deerX, deerY, 5, 2.8, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.beginPath();
-      ctx.arc(deerX + 4.5, deerY - 5, 2.6, 0, Math.PI * 2);
+      ctx.arc(deerX + 4, deerY - 4.5, 2.2, 0, Math.PI * 2);
       ctx.fill();
-      ctx.shadowBlur = 0;
 
-      // Orbiting white-gold seabirds
       for (let b = 0; b < 3; b++) {
-        const ba = t * 0.95 + b * 2.1;
+        const ba = t * 0.85 + b * 2.1;
         const bx = L.cx + Math.cos(ba) * seaRx * 0.56;
-        const by = L.cy - (L.compact ? 48 : 64) + Math.sin(ba * 2) * 10;
-        const flap = Math.sin(t * 8 + b) * 3.5;
-        ctx.strokeStyle = '#FFF4D2';
-        ctx.lineWidth = 1.6;
+        const by = L.cy - (L.compact ? 46 : 62) + Math.sin(ba * 2) * 9;
+        const flap = Math.sin(t * 7 + b) * 3;
+        ctx.strokeStyle = darkTheme > 0.45 || cosmosMix > 0.3 ? '#F2EDE4' : '#3A3630';
+        ctx.lineWidth = 1.2;
         ctx.beginPath();
-        ctx.moveTo(bx - 5, by + flap);
-        ctx.quadraticCurveTo(bx - 2, by - 3, bx, by);
-        ctx.quadraticCurveTo(bx + 2, by - 3, bx + 5, by + flap);
+        ctx.moveTo(bx - 4.5, by + flap);
+        ctx.quadraticCurveTo(bx - 2, by - 2.5, bx, by);
+        ctx.quadraticCurveTo(bx + 2, by - 2.5, bx + 4.5, by + flap);
         ctx.stroke();
       }
       ctx.restore();
     }
 
-    // Stage 6+: Glowing Village Cottages, Creek Bridge, Lighthouse & Campfire
+    // Stage 6+: Terracotta-Roofed Cottages & Coastal Lighthouse
     if (s > 5.05) {
       const vA = clamp(s - 5, 0, 1);
       ctx.save();
       ctx.globalAlpha = vA;
-
       const houses = [
         { dx: 0.08, dy: 0.04 },
         { dx: 0.21, dy: 0.12 },
@@ -1599,179 +1518,137 @@
       for (let i = 0; i < houses.length; i++) {
         const hx = L.cx + houses[i].dx * seaRx;
         const hy = L.cy + houses[i].dy * seaRy;
-        // House body
-        ctx.fillStyle = '#E8D5BA';
-        ctx.fillRect(hx - 6, hy - 9, 12, 9);
-        // Warm roof
-        ctx.fillStyle = '#B75D47';
+        ctx.fillStyle = '#F2EBE0';
+        ctx.fillRect(hx - 5.5, hy - 8.5, 11, 8.5);
+        ctx.fillStyle = '#C84B31';
         ctx.beginPath();
-        ctx.moveTo(hx - 8, hy - 9);
-        ctx.lineTo(hx, hy - 16);
-        ctx.lineTo(hx + 8, hy - 9);
+        ctx.moveTo(hx - 7.5, hy - 8.5);
+        ctx.lineTo(hx, hy - 15);
+        ctx.lineTo(hx + 7.5, hy - 8.5);
         ctx.closePath();
         ctx.fill();
-        // Glowing amber window
-        ctx.fillStyle = '#FFD97D';
-        ctx.fillRect(hx - 2, hy - 6, 4, 4);
-        // Subtle chimney smoke wisp
-        const sm = (t * 0.65 + i * 0.33) % 1;
-        ctx.fillStyle = 'rgba(235, 245, 255, ' + ((1 - sm) * 0.45) + ')';
-        ctx.beginPath();
-        ctx.arc(hx + 3 + Math.sin(t * 2 + i) * 3, hy - 16 - sm * 16, 2 + sm * 2.5, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.fillStyle = '#F2B857';
+        ctx.fillRect(hx - 1.8, hy - 5.5, 3.6, 3.6);
       }
 
-      // Bonus: City Skyline Spires
       if (this.bonusEffects.has('city_skyline')) {
         const bx = L.cx - seaRx * 0.04;
         const by = L.cy + seaRy * 0.05;
-        ctx.fillStyle = '#6B94AD';
-        ctx.fillRect(bx - 5, by - 22, 9, 22);
-        ctx.fillStyle = '#FFE29C';
-        ctx.fillRect(bx - 2, by - 18, 3, 3);
-        ctx.fillRect(bx - 2, by - 11, 3, 3);
+        ctx.fillStyle = '#D8CFC0';
+        ctx.fillRect(bx - 4.5, by - 20, 8.5, 20);
       }
 
-      // Bonus: Plaza Campfire Glow
-      if (this.bonusEffects.has('campfire_glow')) {
-        const fx = L.cx + seaRx * 0.03;
-        const fy = L.cy + seaRy * 0.14;
-        const fg = ctx.createRadialGradient(fx, fy, 1, fx, fy, 16);
-        fg.addColorStop(0, '#FFF1A6');
-        fg.addColorStop(0.5, 'rgba(243, 88, 38, 0.72)');
-        fg.addColorStop(1, 'rgba(243, 88, 38, 0)');
-        ctx.fillStyle = fg;
-        ctx.beginPath();
-        ctx.arc(fx, fy, 16, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Coastal Red-and-White Lighthouse (right shore!)
+      // Coastal Lighthouse
       const lx = L.cx + seaRx * 0.47;
       const ly = L.cy - seaRy * 0.04;
-      ctx.fillStyle = '#F3EBDD';
+      ctx.fillStyle = '#F7F3EB';
       ctx.beginPath();
-      ctx.moveTo(lx - 5, ly);
-      ctx.lineTo(lx - 3, ly - 28);
-      ctx.lineTo(lx + 3, ly - 28);
-      ctx.lineTo(lx + 5, ly);
+      ctx.moveTo(lx - 4.5, ly);
+      ctx.lineTo(lx - 2.8, ly - 26);
+      ctx.lineTo(lx + 2.8, ly - 26);
+      ctx.lineTo(lx + 4.5, ly);
       ctx.closePath();
       ctx.fill();
-      ctx.fillStyle = '#D9483B';
-      ctx.fillRect(lx - 4, ly - 18, 8, 5);
-      ctx.fillRect(lx - 3.5, ly - 28, 7, 4);
-      // Lighthouse lantern glow + sweeping beam
-      const lanternY = ly - 30;
-      const beamAlpha = this.bonusEffects.has('lighthouse_beam') ? 0.45 : 0.22;
-      const sweepAngle = Math.sin(t * 1.1) * 0.55;
+      ctx.fillStyle = '#C84B31';
+      ctx.fillRect(lx - 3.8, ly - 17, 7.6, 4.5);
+      ctx.fillRect(lx - 3.2, ly - 26, 6.4, 3.5);
+
+      const lanternY = ly - 28;
+      const sweepAngle = Math.sin(t * 0.95) * 0.5;
       ctx.save();
       ctx.translate(lx, lanternY);
       ctx.rotate(sweepAngle);
-      const beamGrad = ctx.createLinearGradient(0, 0, 75, 0);
-      beamGrad.addColorStop(0, 'rgba(255, 224, 130, ' + beamAlpha + ')');
-      beamGrad.addColorStop(1, 'rgba(255, 224, 130, 0)');
+      const beamGrad = ctx.createLinearGradient(0, 0, 68, 0);
+      beamGrad.addColorStop(0, 'rgba(226, 178, 88, 0.36)');
+      beamGrad.addColorStop(1, 'rgba(226, 178, 88, 0)');
       ctx.fillStyle = beamGrad;
       ctx.beginPath();
       ctx.moveTo(0, 0);
-      ctx.lineTo(76, -15);
-      ctx.lineTo(76, 15);
+      ctx.lineTo(68, -12);
+      ctx.lineTo(68, 12);
       ctx.closePath();
       ctx.fill();
       ctx.restore();
 
-      ctx.fillStyle = '#FFF4B0';
+      ctx.fillStyle = '#F5C76B';
       ctx.beginPath();
-      ctx.arc(lx, lanternY, 3.8, 0, Math.PI * 2);
+      ctx.arc(lx, lanternY, 3.2, 0, Math.PI * 2);
       ctx.fill();
-
       ctx.restore();
     }
 
-    // Stage 3+ Soft Floating Clouds & Gentle Rain (fades out softly when sunshine/rainbow/cosmos shines)
+    // Stage 3+ Porcelain Clouds & Fine Rain
     if (s > 2.05) {
       const cloudA = clamp(s - 2, 0, 1) * (cosmosMix > 0.5 ? 0.35 : 0.85);
       ctx.save();
       ctx.globalAlpha = cloudA;
-      const c1x = L.cx - seaRx * 0.36 + Math.sin(t * 0.45) * 14;
-      const c1y = L.cy - (L.compact ? 64 : 88);
-      this._drawCloudPuff(ctx, c1x, c1y, 1.0);
-      const c2x = L.cx + seaRx * 0.34 + Math.cos(t * 0.38) * 12;
-      const c2y = L.cy - (L.compact ? 56 : 76);
-      this._drawCloudPuff(ctx, c2x, c2y, 0.82);
+      const c1x = L.cx - seaRx * 0.35 + Math.sin(t * 0.4) * 12;
+      const c1y = L.cy - (L.compact ? 60 : 84);
+      this._drawPorcelainCloud(ctx, c1x, c1y, 1.0);
+      const c2x = L.cx + seaRx * 0.34 + Math.cos(t * 0.35) * 10;
+      const c2y = L.cy - (L.compact ? 52 : 72);
+      this._drawPorcelainCloud(ctx, c2x, c2y, 0.8);
 
-      // Gentle island drizzle during Rain stage (stage 3)
       if (s > 2.4 && s < 4.2) {
-        ctx.strokeStyle = 'rgba(127, 231, 255, 0.48)';
-        ctx.lineWidth = 1.2;
-        for (let r = 0; r < 14; r++) {
-          const rxp = L.cx + ((r - 6.5) * 14) + Math.sin(r * 7) * 5;
-          const ryp = c1y + 12 + ((t * 110 + r * 29) % 68);
+        ctx.strokeStyle = 'rgba(46, 114, 157, 0.38)';
+        ctx.lineWidth = 0.9;
+        for (let r = 0; r < 12; r++) {
+          const rxp = L.cx + (r - 5.5) * 14;
+          const ryp = c1y + 12 + ((t * 95 + r * 27) % 64);
           ctx.beginPath();
           ctx.moveTo(rxp, ryp);
-          ctx.lineTo(rxp - 2, ryp + 8);
+          ctx.lineTo(rxp - 2, ryp + 7);
           ctx.stroke();
         }
       }
       ctx.restore();
     }
 
-    // Stage 7: Cosmic Starlight Pillar & Apex Crystal (matching cover art & screenshot_05!)
+    // Stage 7: Meridian Starlight Axis
     if (cosmosMix > 0.05) {
       ctx.save();
       ctx.globalAlpha = cosmosMix;
       const beamX = L.cx - seaRx * 0.04;
-      const beamGrad = ctx.createLinearGradient(beamX - 10, 0, beamX + 10, 0);
-      beamGrad.addColorStop(0, 'rgba(109, 247, 239, 0)');
-      beamGrad.addColorStop(0.5, 'rgba(146, 249, 255, 0.65)');
-      beamGrad.addColorStop(1, 'rgba(109, 247, 239, 0)');
-      ctx.fillStyle = beamGrad;
-      ctx.fillRect(beamX - 10, 0, 20, L.cy - 20);
+      const bg = ctx.createLinearGradient(beamX - 8, 0, beamX + 8, 0);
+      bg.addColorStop(0, 'rgba(154, 213, 202, 0)');
+      bg.addColorStop(0.5, 'rgba(195, 236, 228, 0.58)');
+      bg.addColorStop(1, 'rgba(154, 213, 202, 0)');
+      ctx.fillStyle = bg;
+      ctx.fillRect(beamX - 8, 12, 16, L.cy - 24);
 
-      // Floating Halo ring on beam
-      ctx.strokeStyle = 'rgba(243, 196, 107, 0.85)';
-      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = 'rgba(217, 178, 106, 0.82)';
+      ctx.lineWidth = 1.1;
       ctx.beginPath();
-      ctx.ellipse(beamX, L.cy - (L.compact ? 92 : 124), 22, 6.5, 0, 0, Math.PI * 2);
+      ctx.ellipse(beamX, L.cy - (L.compact ? 88 : 118), 20, 5.5, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
   };
 
-  GenesisWorkbench.prototype._drawCloudPuff = function (ctx, x, y, sc) {
-    ctx.fillStyle = 'rgba(232, 228, 255, 0.82)';
+  GenesisWorkbench.prototype._drawPorcelainCloud = function (ctx, x, y, sc) {
+    ctx.fillStyle = 'rgba(255, 252, 246, 0.92)';
     ctx.beginPath();
-    ctx.arc(x - 14 * sc, y + 3 * sc, 10 * sc, 0, Math.PI * 2);
-    ctx.arc(x, y - 2 * sc, 13 * sc, 0, Math.PI * 2);
-    ctx.arc(x + 15 * sc, y + 3 * sc, 9.5 * sc, 0, Math.PI * 2);
+    ctx.arc(x - 13 * sc, y + 3 * sc, 9 * sc, 0, Math.PI * 2);
+    ctx.arc(x, y - 2 * sc, 12 * sc, 0, Math.PI * 2);
+    ctx.arc(x + 14 * sc, y + 3 * sc, 8.5 * sc, 0, Math.PI * 2);
     ctx.fill();
   };
 
-  GenesisWorkbench.prototype._drawFrontOrbitalArc = function (ctx, L, t, cosmosMix) {
+  GenesisWorkbench.prototype._drawFrontArmillaryArc = function (ctx, L, t) {
     ctx.save();
-    ctx.translate(L.cx, L.cy - 22);
-    ctx.rotate(-0.22);
-    ctx.strokeStyle = 'rgba(243, 196, 107, ' + (0.36 + cosmosMix * 0.44) + ')';
-    ctx.lineWidth = 1.4;
+    ctx.translate(L.cx, L.cy - 18);
+    ctx.rotate(-0.20);
+    ctx.strokeStyle = 'rgba(154, 116, 56, 0.52)';
+    ctx.lineWidth = 1.15;
     ctx.beginPath();
-    ctx.ellipse(0, 0, L.rx * 1.26, L.ry * 0.85, 0, 0, Math.PI);
+    ctx.ellipse(0, 0, L.rx * 1.28, L.ry * 0.84, 0, 0, Math.PI);
     ctx.stroke();
 
-    // Gliding star spark along the golden orbit
-    const a = (t * 0.55) % (Math.PI * 2);
-    const sx = Math.cos(a) * L.rx * 1.26;
-    const sy = Math.sin(a) * L.ry * 0.85;
-    ctx.fillStyle = '#FFF8DC';
+    const a = (t * 0.48) % (Math.PI * 2);
+    ctx.fillStyle = '#C89B54';
     ctx.beginPath();
-    ctx.arc(sx, sy, 2.8, 0, Math.PI * 2);
+    ctx.arc(Math.cos(a) * L.rx * 1.28, Math.sin(a) * L.ry * 0.84, 2.5, 0, Math.PI * 2);
     ctx.fill();
-
-    if (this.bonusEffects.has('star_orbit') || cosmosMix > 0.3) {
-      const a2 = (t * 0.55 + Math.PI) % (Math.PI * 2);
-      ctx.fillStyle = '#6DF7EF';
-      ctx.beginPath();
-      ctx.arc(Math.cos(a2) * L.rx * 1.26, Math.sin(a2) * L.ry * 0.85, 3.0, 0, Math.PI * 2);
-      ctx.fill();
-    }
     ctx.restore();
   };
 
@@ -1779,60 +1656,44 @@
     for (let i = 0; i < this.pillars.length; i++) {
       const pl = this.pillars[i];
       const u = pl.age / pl.duration;
-      const a = Math.sin(u * Math.PI) * 0.72;
-      const w = 18 + (1 - u) * 20;
+      const a = Math.sin(u * Math.PI) * 0.46;
+      const w = 14 + (1 - u) * 16;
       const grad = ctx.createLinearGradient(pl.x - w, 0, pl.x + w, 0);
-      grad.addColorStop(0, hexToRgba(pl.color, 0));
-      grad.addColorStop(0.5, hexToRgba(pl.color, a));
-      grad.addColorStop(1, hexToRgba(pl.color, 0));
+      grad.addColorStop(0, rgba(pl.color, 0));
+      grad.addColorStop(0.5, rgba(pl.color, a));
+      grad.addColorStop(1, rgba(pl.color, 0));
       ctx.fillStyle = grad;
-      ctx.fillRect(pl.x - w, 0, w * 2, pl.y + 10);
+      ctx.fillRect(pl.x - w, 16, w * 2, pl.y);
     }
   };
 
-  GenesisWorkbench.prototype._drawWeatherCue = function (ctx, L, t) {
+  GenesisWorkbench.prototype._drawWeatherCue = function (ctx, L, t, darkTheme) {
     if (!this.weatherCue) return;
     const w = this.weatherCue;
     const fade = Math.sin(clamp(w.age / w.duration, 0, 1) * Math.PI);
     ctx.save();
     ctx.globalAlpha = fade;
-
     if (w.type === 'rain' || w.type === 'storm') {
-      const slant = w.type === 'storm' ? -22 : -6;
-      const count = w.type === 'storm' ? 62 : 42;
-      ctx.strokeStyle = w.type === 'storm' ? 'rgba(169, 160, 255, 0.75)' : 'rgba(127, 231, 255, 0.72)';
-      ctx.lineWidth = 1.4;
-      for (let i = 0; i < count; i++) {
-        const rx = ((i * 73 + t * (w.type === 'storm' ? 320 : 120)) % (L.w + 80)) - 40;
-        const ry = ((i * 47 + t * 440) % (L.h + 40)) - 20;
+      const slant = w.type === 'storm' ? -18 : -5;
+      ctx.strokeStyle = darkTheme > 0.5 ? 'rgba(162, 210, 232, 0.55)' : 'rgba(30, 64, 175, 0.34)';
+      ctx.lineWidth = 1.0;
+      for (let i = 0; i < 40; i++) {
+        const rx = ((i * 73 + t * 140) % (L.w + 60)) - 30;
+        const ry = ((i * 47 + t * 380) % (L.h - 40));
         ctx.beginPath();
         ctx.moveTo(rx, ry);
-        ctx.lineTo(rx + slant, ry + 20);
+        ctx.lineTo(rx + slant, ry + 18);
         ctx.stroke();
       }
     } else if (w.type === 'snow') {
-      ctx.fillStyle = 'rgba(228, 255, 255, 0.9)';
-      for (let i = 0; i < 46; i++) {
-        const sx = (i * 59 + Math.sin(t * 1.6 + i) * 28) % L.w;
-        const sy = (i * 37 + t * 76) % L.h;
+      ctx.fillStyle = darkTheme > 0.5 ? 'rgba(244, 240, 232, 0.78)' : 'rgba(92, 134, 165, 0.45)';
+      for (let i = 0; i < 36; i++) {
+        const sx = (i * 59 + Math.sin(t * 1.4 + i) * 24) % L.w;
+        const sy = (i * 37 + t * 65) % L.h;
         ctx.beginPath();
-        ctx.arc(sx < 0 ? sx + L.w : sx, sy, 1.8 + (i % 3) * 0.9, 0, Math.PI * 2);
+        ctx.arc(sx < 0 ? sx + L.w : sx, sy, 2.0, 0, Math.PI * 2);
         ctx.fill();
       }
-    } else if (w.type === 'sunburst') {
-      ctx.save();
-      ctx.translate(L.cx, L.cy - 40);
-      for (let r = 0; r < 12; r++) {
-        const ang = (r / 12) * Math.PI * 2 + t * 0.25;
-        ctx.fillStyle = 'rgba(255, 224, 120, 0.12)';
-        ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.lineTo(Math.cos(ang - 0.08) * L.w, Math.sin(ang - 0.08) * L.w);
-        ctx.lineTo(Math.cos(ang + 0.08) * L.w, Math.sin(ang + 0.08) * L.w);
-        ctx.closePath();
-        ctx.fill();
-      }
-      ctx.restore();
     }
     ctx.restore();
   };
@@ -1843,20 +1704,19 @@
       const u = bolt.age / bolt.duration;
       const alpha = Math.pow(1 - u, 1.4);
       ctx.save();
-      // Violet outer plasma glow
-      ctx.strokeStyle = 'rgba(151, 85, 255, ' + (alpha * 0.85) + ')';
-      ctx.lineWidth = 10 * (1 - u * 0.4);
+      ctx.strokeStyle = 'rgba(154, 116, 56, ' + (alpha * 0.45) + ')';
+      ctx.lineWidth = 7 * (1 - u * 0.3);
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       this._strokePath(ctx, bolt.pts);
-      // White-gold sizzling core
-      ctx.strokeStyle = 'rgba(255, 248, 200, ' + alpha + ')';
-      ctx.lineWidth = 3.2;
+
+      ctx.strokeStyle = 'rgba(30, 64, 175, ' + (alpha * 0.88) + ')';
+      ctx.lineWidth = 2.0;
       this._strokePath(ctx, bolt.pts);
-      // 5 forked branches
+
       for (let b = 0; b < bolt.branches.length; b++) {
-        ctx.strokeStyle = 'rgba(195, 155, 255, ' + (alpha * 0.85) + ')';
-        ctx.lineWidth = 2.2;
+        ctx.strokeStyle = 'rgba(154, 116, 56, ' + (alpha * 0.75) + ')';
+        ctx.lineWidth = 1.2;
         this._strokePath(ctx, bolt.branches[b]);
       }
       ctx.restore();
@@ -1871,61 +1731,49 @@
     ctx.stroke();
   };
 
-  GenesisWorkbench.prototype._drawMagneticCue = function (ctx, L, t) {
+  GenesisWorkbench.prototype._drawTrailPoints = function (ctx) {
+    for (let i = 0; i < this.trailPoints.length; i++) {
+      const tp = this.trailPoints[i];
+      const u = tp.age / tp.duration;
+      ctx.fillStyle = rgba(tp.color, (1 - u) * 0.32);
+      ctx.beginPath();
+      ctx.arc(tp.x, tp.y, (1 - u) * 5.5 + 1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  };
+
+  GenesisWorkbench.prototype._drawMagneticInkArc = function (ctx, L, t, darkTheme) {
     if (!this.dragging || !this.dragging.moved) return;
     const d = this.dragging;
-
     if (d.partner) {
       const a = d.orb;
       const b = d.partner;
       const valid = !!DATA.lookupRecipe(a.elementId, b.elementId);
-      const col = valid ? '#6DF7EF' : '#F3C46B';
       ctx.save();
-      ctx.strokeStyle = col;
-      ctx.lineWidth = valid ? 2.8 : 1.6;
-      ctx.shadowColor = col;
-      ctx.shadowBlur = 12;
+      ctx.strokeStyle = valid ? '#C84B31' : 'rgba(154, 116, 56, 0.55)';
+      ctx.lineWidth = valid ? 1.5 : 1.0;
+      const mx = (a.x + b.x) * 0.5 + Math.sin(t * 10) * 6;
+      const my = (a.y + b.y) * 0.5 - 16;
       ctx.beginPath();
-      const mx = (a.x + b.x) * 0.5 + Math.sin(t * 16) * 8;
-      const my = (a.y + b.y) * 0.5 - 16 + Math.cos(t * 14) * 6;
       ctx.moveTo(a.x, a.y);
       ctx.quadraticCurveTo(mx, my, b.x, b.y);
-      ctx.stroke();
-
-      // Secondary arc shimmer
-      ctx.globalAlpha = 0.55;
-      ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.quadraticCurveTo(mx - 10, my + 24, b.x, b.y);
       ctx.stroke();
       ctx.restore();
     } else if (d.overCore) {
       ctx.save();
-      ctx.strokeStyle = '#F3C46B';
-      ctx.lineWidth = 2.2;
-      ctx.setLineDash([6, 5]);
+      ctx.strokeStyle = '#9A7438';
+      ctx.lineWidth = 1.0;
+      ctx.setLineDash([4, 5]);
       ctx.beginPath();
       ctx.moveTo(d.orb.x, d.orb.y);
-      ctx.lineTo(L.cx, L.cy - 10);
+      ctx.lineTo(L.cx, L.cy - 8);
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Floating prompt pill
-      const label = this.lang === 'en' ? 'Release to Inject into World' : '松手 · 投入微缩世界';
-      ctx.font = '600 12px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
-      const tw = ctx.measureText(label).width;
-      const px = L.cx - tw * 0.5 - 12;
-      const py = L.cy - 34;
-      ctx.fillStyle = 'rgba(11, 19, 38, 0.88)';
-      ctx.strokeStyle = '#F3C46B';
-      ctx.lineWidth = 1.2;
-      this._roundRect(ctx, px, py, tw + 24, 24, 12);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#F3C46B';
+      ctx.font = '400 12px "Noto Serif SC", Georgia, serif';
+      ctx.fillStyle = darkTheme > 0.5 ? '#F2EDE4' : '#171614';
       ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(label, L.cx, py + 12);
+      ctx.fillText(this.lang === 'en' ? 'Release to offer into the world' : '松手 · 置入微缩世界', L.cx, L.cy - 32);
       ctx.restore();
     }
   };
@@ -1934,10 +1782,10 @@
     for (let i = 0; i < this.shockwaves.length; i++) {
       const s = this.shockwaves[i];
       const u = s.age / s.duration;
-      const r = lerp(12, s.maxR, 1 - Math.pow(1 - u, 3));
+      const r = lerp(10, s.maxR, 1 - Math.pow(1 - u, 3));
       ctx.save();
-      ctx.strokeStyle = hexToRgba(s.color, (1 - u) * 0.88);
-      ctx.lineWidth = 3 * (1 - u) + 0.8;
+      ctx.strokeStyle = rgba(s.color, (1 - u) * 0.6);
+      ctx.lineWidth = 1.4 * (1 - u) + 0.5;
       ctx.beginPath();
       ctx.arc(s.x, s.y, r, 0, Math.PI * 2);
       ctx.stroke();
@@ -1949,173 +1797,125 @@
     for (let i = 0; i < this.particles.length; i++) {
       const p = this.particles[i];
       const u = p.age / p.duration;
-      ctx.fillStyle = hexToRgba(p.color, (1 - u) * 0.92);
+      ctx.fillStyle = rgba(p.color, (1 - u) * 0.78);
       ctx.beginPath();
-      ctx.arc(p.x, p.y, p.r * (1 - u * 0.45), 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, p.r * (1 - u * 0.4), 0, Math.PI * 2);
       ctx.fill();
     }
   };
 
-  GenesisWorkbench.prototype._drawOrbs = function (ctx, L, t) {
+  GenesisWorkbench.prototype._drawCeramicOrbs = function (ctx, L, t, darkTheme) {
+    const labelColor = darkTheme > 0.5 ? '#F2EDE4' : '#171614';
+    const subColor = darkTheme > 0.5 ? 'rgba(242, 237, 228, 0.55)' : 'rgba(23, 22, 20, 0.48)';
+
     for (let i = 0; i < this.orbs.length; i++) {
       const orb = this.orbs[i];
       const el = DATA.ELEMENT_BY_ID[orb.elementId];
       if (!el) continue;
+      const glaze = CERAMIC_GLAZE[el.id] || {
+        core: el.primaryColor,
+        rim: el.accentColor,
+        highlight: '#FFFDF8'
+      };
       const isSelected = orb.uid === this.selectedOrbId;
       const isHover = orb.uid === this.hoverOrbId;
       const isDrag = this.dragging && this.dragging.orb === orb && this.dragging.moved;
-      const bob = isDrag || orb.locked ? 0 : Math.sin(t * 2.4 + orb.phase) * 3.8;
-      const shakeX = orb.shake > 0 ? Math.sin(orb.shake * 55) * 6 : 0;
+      const bob = isDrag || orb.locked ? 0 : Math.sin(t * 2.0 + orb.phase) * 3.0;
+      const shakeX = orb.shake > 0 ? Math.sin(orb.shake * 52) * 5 : 0;
       const ox = orb.x + shakeX;
-      const oy = orb.y + bob - (isSelected ? 7 : isHover ? 4 : 0);
-      const r = L.orbRadius * orb.scale * (isDrag ? 1.12 : isSelected ? 1.08 : 1.0);
+      const oy = orb.y + bob - (isSelected ? 6 : isHover ? 3 : 0);
+      const r = L.orbRadius * orb.scale * (isDrag ? 1.1 : isSelected ? 1.06 : 1.0);
 
       ctx.save();
 
-      // Ground slot shadow when resting
-      if (!isDrag && !orb.locked) {
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
+      // Realistic soft warm ambient drop shadow on the open museum paper!
+      if (!orb.locked) {
+        const shY = isDrag ? oy + r * 1.35 : orb.homeY + L.orbRadius * 0.98;
+        const shR = r * (isDrag ? 1.15 : 0.95);
+        const sg = ctx.createRadialGradient(ox, shY, 1, ox, shY, shR);
+        sg.addColorStop(0, darkTheme > 0.5 ? 'rgba(0,0,0,0.48)' : 'rgba(34, 27, 18, 0.22)');
+        sg.addColorStop(0.6, darkTheme > 0.5 ? 'rgba(0,0,0,0.18)' : 'rgba(34, 27, 18, 0.08)');
+        sg.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = sg;
         ctx.beginPath();
-        ctx.ellipse(orb.x, orb.homeY + L.orbRadius * 0.95, r * 0.72, r * 0.25, 0, 0, Math.PI * 2);
+        ctx.ellipse(ox, shY, shR, shR * 0.36, 0, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Outer luminous aura
-      const auraR = r * (el.emissive || isSelected ? 2.05 : 1.65);
-      const aura = ctx.createRadialGradient(ox, oy, r * 0.3, ox, oy, auraR);
-      aura.addColorStop(0, hexToRgba(el.accentColor, isSelected ? 0.56 : el.emissive ? 0.42 : 0.26));
-      aura.addColorStop(1, hexToRgba(el.primaryColor, 0));
-      ctx.fillStyle = aura;
-      ctx.beginPath();
-      ctx.arc(ox, oy, auraR, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Selection / hover orbital ring
+      // Delicate hairline selection ring (zero neon glow!)
       if (isSelected || isHover || (this.dragging && this.dragging.partner === orb)) {
-        ctx.strokeStyle = isSelected ? '#6DF7EF' : '#F3C46B';
-        ctx.lineWidth = isSelected ? 2.2 : 1.5;
+        ctx.strokeStyle = isSelected ? '#C84B31' : '#9A7438';
+        ctx.lineWidth = 1.0;
         ctx.beginPath();
-        ctx.arc(ox, oy, r + 5, 0, Math.PI * 2);
+        ctx.arc(ox, oy, r + 5.5, 0, Math.PI * 2);
         ctx.stroke();
       }
 
-      // Crystal orb body
-      const bodyGrad = ctx.createRadialGradient(ox - r * 0.32, oy - r * 0.32, r * 0.12, ox, oy, r);
-      bodyGrad.addColorStop(0, '#FFFFFF');
-      bodyGrad.addColorStop(0.24, el.accentColor);
-      bodyGrad.addColorStop(0.76, el.primaryColor);
-      bodyGrad.addColorStop(1, '#091224');
+      // Tactile glazed ceramic / blown-glass sphere body
+      const bodyGrad = ctx.createRadialGradient(ox - r * 0.34, oy - r * 0.34, r * 0.08, ox, oy, r);
+      bodyGrad.addColorStop(0, glaze.highlight);
+      bodyGrad.addColorStop(0.28, glaze.rim);
+      bodyGrad.addColorStop(0.82, glaze.core);
+      bodyGrad.addColorStop(1, rgba(glaze.core, 0.95));
       ctx.fillStyle = bodyGrad;
       ctx.beginPath();
       ctx.arc(ox, oy, r, 0, Math.PI * 2);
       ctx.fill();
 
-      // Faceted glass rim
-      ctx.strokeStyle = hexToRgba(el.accentColor, 0.85);
-      ctx.lineWidth = 1.3;
+      // Subtle ceramic rim sheen
+      ctx.strokeStyle = 'rgba(255, 252, 245, 0.55)';
+      ctx.lineWidth = 0.8;
       ctx.beginPath();
-      ctx.arc(ox, oy, r, 0, Math.PI * 2);
+      ctx.arc(ox, oy, r - 0.4, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Specular highlight dot
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.82)';
+      // Tiny blown-glass specular pinpoint
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.86)';
       ctx.beginPath();
-      ctx.arc(ox - r * 0.28, oy - r * 0.30, r * 0.18, 0, Math.PI * 2);
+      ctx.ellipse(ox - r * 0.32, oy - r * 0.32, r * 0.17, r * 0.11, -0.6, 0, Math.PI * 2);
       ctx.fill();
 
-      // Milestone / Scenery tiny top badge
-      if (el.isMilestone || el.bonusWorldEffect) {
-        ctx.fillStyle = el.isMilestone ? '#F3C46B' : '#6DF7EF';
-        ctx.font = '700 10px -apple-system, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(el.isMilestone ? '★' : '✦', ox + r * 0.72, oy - r * 0.62);
+      // Pure frameless editorial typography beneath sphere (NO pill background!)
+      ctx.fillStyle = labelColor;
+      ctx.font = '500 12.5px "Noto Serif SC", "Songti SC", Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillText(this.lang === 'en' ? el.nameEn : el.nameZh, ox, oy + r + 9);
+
+      if (!L.compact) {
+        ctx.fillStyle = subColor;
+        ctx.font = '400 9px "Inter", -apple-system, sans-serif';
+        ctx.fillText((this.lang === 'en' ? el.nameZh : el.nameEn).toUpperCase(), ox, oy + r + 25);
       }
 
-      // Crisp pill label underneath orb
-      const label = this.elName(orb.elementId);
-      ctx.font = '600 11.5px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
-      const lw = ctx.measureText(label).width;
-      const pillW = lw + 14;
-      const pillH = 19;
-      const pillY = oy + r + 7;
-      ctx.fillStyle = isSelected ? 'rgba(24, 52, 92, 0.94)' : 'rgba(9, 16, 32, 0.82)';
-      ctx.strokeStyle = isSelected ? '#6DF7EF' : 'rgba(130, 182, 255, 0.34)';
-      ctx.lineWidth = 1;
-      this._roundRect(ctx, ox - pillW * 0.5, pillY, pillW, pillH, 9.5);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = '#F4F8FF';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(label, ox, pillY + pillH * 0.5 + 0.5);
-
       ctx.restore();
     }
   };
 
-  GenesisWorkbench.prototype._drawOverlayBanners = function (ctx, L) {
-    // Stage 7 Finale Poetic Caption (top-center subtle celestial glass pill)
+  GenesisWorkbench.prototype._drawWhisperInscription = function (ctx, L, darkTheme, cosmosMix) {
     if (this.showFinaleBanner) {
       const msg = this.lang === 'en'
-        ? '✦  The world began with nothing — until you reached out your hand.  ✦'
-        : '✦  世界最初一无所有，直到你伸出了手。  ✦';
+        ? '“The world began with nothing — until you reached out your hand.”'
+        : '「世界最初一无所有，直到你伸出了手。」';
       ctx.save();
-      ctx.font = '600 13px "Songti SC", "STSong", Georgia, serif';
-      const tw = ctx.measureText(msg).width;
-      const bw = Math.min(L.w - 28, tw + 34);
-      const bx = (L.w - bw) * 0.5;
-      const by = 16;
-      ctx.fillStyle = 'rgba(9, 16, 32, 0.84)';
-      ctx.strokeStyle = 'rgba(243, 196, 107, 0.65)';
-      ctx.lineWidth = 1.2;
-      this._roundRect(ctx, bx, by, bw, 32, 16);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#F7DBA0';
+      ctx.font = 'italic 400 15px "Instrument Serif", "Noto Serif SC", Georgia, serif';
+      ctx.fillStyle = cosmosMix > 0.4 || darkTheme > 0.5 ? '#F2EDE4' : '#171614';
       ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(msg, L.cx, by + 16.5);
+      ctx.fillText(msg, L.cx, 26);
       ctx.restore();
     }
 
-    // Transient Toast notification
-    if (this.statusToast) {
-      const st = this.statusToast;
-      const a = st.age < 0.2 ? st.age / 0.2 : st.age > st.duration - 0.5 ? (st.duration - st.age) / 0.5 : 1;
+    if (this.whisperCaption) {
+      const wc = this.whisperCaption;
+      const a = wc.age < 0.25 ? wc.age / 0.25 : wc.age > wc.duration - 0.6 ? (wc.duration - wc.age) / 0.6 : 1;
       ctx.save();
       ctx.globalAlpha = clamp(a, 0, 1);
-      ctx.font = '600 12px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
-      const tw = ctx.measureText(st.text).width;
-      const bw = Math.min(L.w - 24, tw + 28);
-      const bx = (L.w - bw) * 0.5;
-      const by = this.showFinaleBanner ? 56 : 16;
-      ctx.fillStyle = 'rgba(11, 19, 38, 0.88)';
-      ctx.strokeStyle = hexToRgba(st.color, 0.65);
-      ctx.lineWidth = 1.1;
-      this._roundRect(ctx, bx, by, bw, 28, 14);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#F4F8FF';
+      ctx.font = '400 13px "Noto Serif SC", "Instrument Serif", Georgia, serif';
+      ctx.fillStyle = cosmosMix > 0.45 || darkTheme > 0.5 ? '#E5C88F' : '#6A5332';
       ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(st.text, L.cx, by + 14.5);
+      ctx.fillText(wc.text, L.cx, this.showFinaleBanner ? 48 : 24);
       ctx.restore();
     }
-  };
-
-  GenesisWorkbench.prototype._roundRect = function (ctx, x, y, w, h, r) {
-    ctx.beginPath();
-    ctx.moveTo(x + r, y);
-    ctx.lineTo(x + w - r, y);
-    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-    ctx.lineTo(x + w, y + h - r);
-    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-    ctx.lineTo(x + r, y + h);
-    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-    ctx.lineTo(x, y + r);
-    ctx.quadraticCurveTo(x, y, x + r, y);
-    ctx.closePath();
   };
 
   global.GenesisWorkbench = GenesisWorkbench;
