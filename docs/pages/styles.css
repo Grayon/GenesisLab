@@ -2,22 +2,19 @@
    Zero SaaS cards · Zero pill badges · Zero hard section seams · Continuous Day-to-Cosmos Canvas */
 
 :root {
-  --bg: #F4F0E8;
-  --ink: #171614;
-  --muted: rgba(23, 22, 20, 0.56);
-  --subtle: rgba(23, 22, 20, 0.36);
-  --hairline: rgba(23, 22, 20, 0.13);
-  --accent: #9A7438;
+  --bg: #091328;
+  --ink: #F2EDE4;
+  --muted: rgba(242, 237, 228, 0.64);
+  --subtle: rgba(242, 237, 228, 0.38);
+  --hairline: rgba(242, 237, 228, 0.17);
+  --accent: #D4AB6A;
   --terracotta: #C84B31;
   --cobalt: #1E40AF;
-  --drawer-bg: #EFEAE0;
+  --drawer-bg: #0E1629;
 
-  --chrome-ink: #171614;
-  --curtain-y: 26vh;
-  --curtain-box-scale: 0.52;
-  --curtain-inset: 2%;
+  --chrome-ink: #F2EDE4;
+  --hero-drift: 0px;
   --hero-fade: 1;
-  --hero-shift: 0px;
 
   --font-serif-en: "Instrument Serif", Georgia, "Times New Roman", serif;
   --font-serif-zh: "Noto Serif SC", "Songti SC", "STSong", "Source Han Serif SC", Georgia, serif;
@@ -81,6 +78,18 @@ button, input {
   max-width: 1160px;
   margin: 0 auto;
   padding: 0 56px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .eyebrow {
@@ -281,70 +290,76 @@ button, input {
 }
 
 /* =========================================================
-   ACT I: Opening Museum Ivory Curtain Reveal (205vh Track)
+   ACT I: Uncropped Hero Cover Showcase + Editorial Intro Below
    ========================================================= */
-.prologue-track {
+.prologue-stage {
   position: relative;
-  height: 205vh;
-}
-
-.prologue-sticky {
-  position: sticky;
-  top: 0;
-  height: 100vh;
+  min-height: 100vh;
   width: 100%;
-  overflow: hidden;
+  padding: 54px 32px 64px;
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
+  gap: 24px;
 }
 
-.prologue-copy {
+.hero-artwork-wrap {
   position: relative;
-  z-index: 3;
-  text-align: center;
-  padding: 6.5vh 24px 0;
-  max-width: 980px;
+  width: 100%;
+  /* Always fit 100% width AND keep intro visible below within 100vh — ZERO cropping at any aspect ratio! */
+  max-width: min(1340px, calc((100vh - 224px) * 16 / 9));
+  margin: 0 auto;
   opacity: var(--hero-fade);
-  transform: translate3d(0, var(--hero-shift), 0);
+  transform: translate3d(0, var(--hero-drift), 0);
   will-change: transform, opacity;
 }
 
-.monument-title {
-  margin: 12px 0 10px;
-  font-family: var(--font-serif-zh);
-  font-weight: 400;
-  font-size: clamp(3.1rem, 6.8vw, 6.1rem);
-  line-height: 0.96;
-  letter-spacing: -0.02em;
-  color: var(--ink);
+.hero-cover-img {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
+  display: block;
+  /* Feather only the outer starry margin (outside left card at 9.4% and right orbit at 96.8%) so 16:9 melts imperceptibly into --bg */
+  -webkit-mask-image:
+    linear-gradient(to right, transparent 0%, #000 5.2%, #000 96.8%, transparent 100%),
+    linear-gradient(to bottom, transparent 0%, #000 4.5%, #000 95.2%, transparent 100%);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(to right, transparent 0%, #000 5.2%, #000 96.8%, transparent 100%),
+    linear-gradient(to bottom, transparent 0%, #000 4.5%, #000 95.2%, transparent 100%);
+  mask-composite: intersect;
 }
 
-.monument-title em {
-  display: inline-block;
-  font-family: var(--font-serif-en);
-  font-style: italic;
-  font-weight: 400;
-  color: var(--accent);
-  margin-left: 0.18em;
-  font-size: 0.94em;
+.prologue-intro {
+  text-align: center;
+  max-width: 780px;
+  padding: 0 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 11px;
+  opacity: var(--hero-fade);
+  will-change: opacity;
 }
 
 .prologue-epigraph {
-  margin: 0 auto 18px;
+  margin: 0;
   font-family: var(--font-serif-zh);
-  font-size: clamp(1rem, 1.55vw, 1.28rem);
-  color: var(--muted);
+  font-size: clamp(1.1rem, 1.8vw, 1.44rem);
+  color: var(--ink);
   font-weight: 300;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.05em;
 }
 
 .prologue-links {
   display: inline-flex;
   align-items: center;
-  gap: 24px;
+  gap: 28px;
   flex-wrap: wrap;
   justify-content: center;
+  margin-top: 2px;
 }
 
 .hairline-link {
@@ -361,56 +376,8 @@ button, input {
 }
 
 .hairline-link:hover {
-  color: var(--terracotta);
-  border-bottom-color: var(--terracotta);
-}
-
-/* Expanding Cover Artwork Aperture */
-.curtain-aperture {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  transform-origin: center 62%;
-  transform: translate3d(0, var(--curtain-y), 0) scale(var(--curtain-box-scale));
-  clip-path: inset(var(--curtain-inset) var(--curtain-inset) var(--curtain-inset) var(--curtain-inset) round 2px);
-  box-shadow: 0 28px 70px rgba(23, 22, 20, 0.14);
-  will-change: transform, clip-path;
-}
-
-.curtain-aperture img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: 34% center;
-}
-
-/* Soft bottom dissolve veil so full-bleed curtain melts seamlessly into warm alabaster below */
-.curtain-aperture::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 22%;
-  background: linear-gradient(180deg, rgba(244, 240, 232, 0) 0%, var(--bg) 100%);
-  pointer-events: none;
-  opacity: calc(1 - var(--hero-fade));
-}
-
-.curtain-caption {
-  position: absolute;
-  bottom: 40px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 4;
-  font-size: 11px;
-  letter-spacing: 0.24em;
-  text-transform: uppercase;
-  color: #F4F0E8;
-  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.55);
-  opacity: calc(1 - var(--hero-fade));
-  pointer-events: none;
-  white-space: nowrap;
+  color: var(--accent);
+  border-bottom-color: var(--accent);
 }
 
 /* =========================================================
@@ -1286,14 +1253,19 @@ button, input {
 }
 
 @media (max-width: 680px) {
-  :root {
-    --curtain-y: 33vh;
-    --curtain-box-scale: 0.74;
-    --curtain-inset: 2%;
+  .prologue-stage {
+    min-height: auto;
+    padding: 62px 14px 52px;
+    justify-content: flex-start;
+    gap: 22px;
   }
 
-  .curtain-aperture img {
-    object-position: 75% center;
+  .hero-artwork-wrap {
+    max-width: 100%;
+  }
+
+  .prologue-links {
+    gap: 18px;
   }
 
   .wrap,
@@ -1315,22 +1287,6 @@ button, input {
   .corner-bl,
   .corner-br {
     display: none;
-  }
-
-  .prologue-copy {
-    padding-top: 9.5vh;
-  }
-
-  .monument-title em {
-    display: block;
-    margin-left: 0;
-    margin-top: 4px;
-  }
-
-  .curtain-caption {
-    font-size: 9.5px;
-    letter-spacing: 0.14em;
-    bottom: 24px;
   }
 
   #workbench-canvas {

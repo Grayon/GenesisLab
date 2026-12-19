@@ -103,6 +103,14 @@
     }
   ];
 
+  // Opening Celestial Navy (#091328, matching cover_landscape outer sky!) -> Sunlit Warm Museum Alabaster (#F4F0E8) -> Cosmic Midnight (#090C14)
+  const OPENING_STOPS = [
+    { t: 0.00, bg: [9, 19, 40],     ink: [242, 237, 228], inkAlpha: 0.64, lineAlpha: 0.17, accent: [212, 171, 106], drawer: [14, 22, 41] },
+    { t: 0.44, bg: [28, 36, 54],    ink: [238, 232, 222], inkAlpha: 0.60, lineAlpha: 0.16, accent: [204, 163, 98],  drawer: [24, 30, 44] },
+    { t: 0.64, bg: [234, 227, 214], ink: [23, 22, 20],    inkAlpha: 0.56, lineAlpha: 0.14, accent: [154, 116, 56],  drawer: [236, 230, 218] },
+    { t: 1.00, bg: [244, 240, 232], ink: [23, 22, 20],    inkAlpha: 0.56, lineAlpha: 0.13, accent: [154, 116, 56],  drawer: [239, 234, 224] }
+  ];
+
   // Multi-stop Day-to-Cosmos Palette Stops (avoids muddy mid-grey, guarantees crisp contrast!)
   const PALETTE_STOPS = [
     { t: 0.00, bg: [244, 240, 232], ink: [23, 22, 20], inkAlpha: 0.56, lineAlpha: 0.13, accent: [154, 116, 56], drawer: [239, 234, 224] },
@@ -111,14 +119,14 @@
     { t: 1.00, bg: [9, 12, 20],     ink: [242, 237, 228], inkAlpha: 0.58, lineAlpha: 0.14, accent: [212, 171, 106], drawer: [14, 18, 28] }
   ];
 
-  function samplePalette(mix) {
+  function sampleStops(stops, mix) {
     const m = clamp(mix, 0, 1);
-    let a = PALETTE_STOPS[0];
-    let b = PALETTE_STOPS[PALETTE_STOPS.length - 1];
-    for (let i = 0; i < PALETTE_STOPS.length - 1; i++) {
-      if (m >= PALETTE_STOPS[i].t && m <= PALETTE_STOPS[i + 1].t) {
-        a = PALETTE_STOPS[i];
-        b = PALETTE_STOPS[i + 1];
+    let a = stops[0];
+    let b = stops[stops.length - 1];
+    for (let i = 0; i < stops.length - 1; i++) {
+      if (m >= stops[i].t && m <= stops[i + 1].t) {
+        a = stops[i];
+        b = stops[i + 1];
         break;
       }
     }
@@ -290,32 +298,25 @@
     const docH = Math.max(document.documentElement.scrollHeight - vh, 1);
     const pageProgress = clamp(y / docH, 0, 1);
 
-    // 1. Opening Prologue Curtain Expansion (full framed plate -> 100vw x 100vh full-bleed cinema)
+    // 1. Opening Uncropped Celestial Showcase -> Dawn Transition into Warm Museum Alabaster (#F4F0E8)
     const prologueEl = $('prologue');
-    let overDarkCurtain = false;
+    const benchEl = $('workbench');
+    const rootStyle = document.documentElement.style;
+    let dawnMix = 1; // 0 = opening starlight navy (#091328), 1 = sunlit warm alabaster (#F4F0E8)
+
     if (prologueEl) {
-      const pSpan = Math.max(prologueEl.offsetHeight - vh, 1);
-      const p = clamp(y / pSpan, 0, 1);
-      const ease = smoothstep(0, 0.88, p);
-      const isMobile = global.innerWidth <= 680;
-      const startY = isMobile ? 33 : 26;
-      const startScale = isMobile ? 0.74 : 0.52;
-      const startInset = 2.0;
+      const pH = Math.max(prologueEl.offsetHeight, 1);
+      const p = clamp(y / pH, 0, 1);
+      // Subtle vertical parallax drift & soft dissolve as user scrolls toward the ceramic bench — NEVER scales > 1 or crops!
+      rootStyle.setProperty('--hero-drift', (p * 34).toFixed(1) + 'px');
+      rootStyle.setProperty('--hero-fade', (1 - smoothstep(0.32, 0.92, p)).toFixed(3));
 
-      const rootStyle = document.documentElement.style;
-      rootStyle.setProperty('--curtain-y', lerp(startY, 0, ease).toFixed(2) + 'vh');
-      rootStyle.setProperty('--curtain-box-scale', lerp(startScale, 1.0, ease).toFixed(4));
-      rootStyle.setProperty('--curtain-inset', lerp(startInset, 0, ease).toFixed(2) + '%');
-
-      const fade = 1 - smoothstep(0.02, 0.52, p);
-      rootStyle.setProperty('--hero-fade', fade.toFixed(3));
-      rootStyle.setProperty('--hero-shift', lerp(0, -42, 1 - fade).toFixed(1) + 'px');
-
-      // When the dark starry cover image expands under the top fixed corners, flip corner chrome to ivory
-      overDarkCurtain = ease > 0.74 && y < (prologueEl.offsetHeight - 48);
+      const dawnStart = pH * 0.22;
+      const dawnEnd = benchEl ? Math.max(benchEl.offsetTop - vh * 0.22, dawnStart + 140) : pH * 0.85;
+      dawnMix = smoothstep(dawnStart, dawnEnd, y);
     }
 
-    // 2. Sticky Evolution Theater Cross-Dissolve, Ken-Burns & Day-to-Cosmos Melt
+    // 2. Sticky Evolution Theater Cross-Dissolve, Ken-Burns & Alabaster -> Cosmic Midnight Melt
     const theaterEl = $('evolution');
     let nightMix = 0;
     if (theaterEl) {
@@ -352,18 +353,21 @@
       }
     }
 
-    // 3. Apply Smoothly Interpolated Day -> Cosmos CSS Custom Properties
-    const pal = samplePalette(nightMix);
-    const rootStyle = document.documentElement.style;
+    // 3. Apply Smoothly Interpolated Starlight Opening -> Warm Alabaster Museum -> Cosmic Finale CSS Variables
+    const pal = dawnMix < 0.999 && nightMix === 0
+      ? sampleStops(OPENING_STOPS, dawnMix)
+      : sampleStops(PALETTE_STOPS, nightMix);
+    const effectiveDarkness = Math.max(1 - dawnMix, nightMix);
+
     rootStyle.setProperty('--bg', 'rgb(' + pal.bg.join(',') + ')');
     rootStyle.setProperty('--ink', 'rgb(' + pal.ink.join(',') + ')');
-    rootStyle.setProperty('--chrome-ink', overDarkCurtain ? '#F4F0E8' : 'rgb(' + pal.ink.join(',') + ')');
+    rootStyle.setProperty('--chrome-ink', 'rgb(' + pal.ink.join(',') + ')');
     rootStyle.setProperty('--muted', 'rgba(' + pal.ink.join(',') + ',' + pal.inkAlpha.toFixed(2) + ')');
     rootStyle.setProperty('--hairline', 'rgba(' + pal.ink.join(',') + ',' + pal.lineAlpha.toFixed(2) + ')');
     rootStyle.setProperty('--accent', 'rgb(' + pal.accent.join(',') + ')');
     rootStyle.setProperty('--drawer-bg', 'rgb(' + pal.drawer.join(',') + ')');
 
-    if (wb) wb.setNightMix(nightMix);
+    if (wb) wb.setNightMix(effectiveDarkness);
 
     // 4. Corner progress & chapter whisper
     const pctEl = $('corner-progress');
