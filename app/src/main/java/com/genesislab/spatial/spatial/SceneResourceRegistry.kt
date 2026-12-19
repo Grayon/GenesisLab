@@ -16,9 +16,12 @@ import com.pico.spatial.core.ecs.resource.MeshResource
 import com.pico.spatial.core.ecs.resource.PhysicsMaterialResource
 import com.pico.spatial.core.ecs.resource.Resource
 import com.pico.spatial.core.ecs.resource.ShapeResource
+import com.pico.spatial.core.ecs.resource.TextureResource
 import com.pico.spatial.core.ecs.resource.UnlitMaterial
 import com.pico.spatial.core.math.Color4
 import com.pico.spatial.core.math.EulerAngles
+import com.pico.spatial.core.math.Quat
+import com.pico.spatial.core.math.Vector2
 import com.pico.spatial.core.math.Vector3
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -34,8 +37,9 @@ internal const val VIOLET = 0xB4A0FF
 internal const val TAU = 6.2831855f
 internal val ORIGIN = Vector3(0f, 0f, 0f)
 internal fun uniform(n: Float) = Vector3(n, n, n)
+internal fun vertexAlpha(alpha: Float) = Color4(1f, 1f, 1f, alpha)
 
-internal enum class Geometry { BALL, RING, JEWEL, BOX, DOME }
+internal enum class Geometry { BALL, RING, JEWEL, BOX, DOME, BEAM, HALO_GLOW, THREAD_A, THREAD_B, RAIN_STREAK }
 
 /** All poses are absolute in the parent's space. Cache the mounted component for the frame loop. */
 @MainThread
@@ -51,6 +55,7 @@ internal class Node(val entity: Entity) {
 
     fun scale(v: Vector3) { transform.setScaleVector(v) }
     fun rotate(angles: EulerAngles) { transform.setEulerAngles(angles) }
+    fun rotate(rotation: Quat) { transform.setQuaternion(rotation) }
     fun show(visible: Boolean) {
         if (entity.selfEnabled != visible) entity.enabled = visible
     }
@@ -69,9 +74,12 @@ internal fun Entity.child(name: String, position: Vector3 = ORIGIN, body: Entity
 @MainThread
 internal class SceneResourceRegistry {
     private val meshes = mutableMapOf<Geometry, MeshResource>()
+    private val textures = mutableMapOf<String, TextureResource>()
     private val materials = mutableMapOf<Int, UnlitMaterial>()
     private val shapes = mutableMapOf<Float, ShapeResource>()
     private val physics = mutableMapOf<Unit, PhysicsMaterialResource>()
+    private val extraResources = ArrayList<Resource>()
+    private var flameShared: FlameSharedResources? = null
     private var generation = 0L
     private var closed = false
 
@@ -107,19 +115,34 @@ internal class SceneResourceRegistry {
         val mesh = meshes.global(geometry) {
             when (geometry) {
                 Geometry.BALL -> MeshResource.createSphere(1f)
-                Geometry.RING -> ringMesh()
+                Geometry.RING -> ringMesh(0.026f)
+                Geometry.HALO_GLOW -> ringMesh(0.080f)
+                Geometry.BEAM -> beamMesh()
+                Geometry.THREAD_A -> filamentMesh(0)
+                Geometry.THREAD_B -> filamentMesh(1)
                 Geometry.JEWEL -> jewelMesh()
                 Geometry.BOX -> MeshResource.createBox(uniform(1f))
                 Geometry.DOME -> MeshResource.createSphere(2.3f)
+                Geometry.RAIN_STREAK -> rainStreakMesh()
             }
         }
         val dome = geometry == Geometry.DOME
-        val key = rgb or (if (dome) 0x2000000 else if (translucent) 0x1000000 else 0)
+        val streak = geometry == Geometry.RAIN_STREAK
+        val soft = geometry == Geometry.BEAM || geometry == Geometry.HALO_GLOW
+        val key = rgb or (if (dome) 0x2000000 else if (streak) 0x4000000 else if (soft) 0x3000000 else if (translucent) 0x1000000 else 0)
         val mat = materials.global(key) {
             UnlitMaterial.create().apply {
                 setBaseColor(if (dome) Color4(0.008f, 0.025f, 0.16f, 1f) else linear(rgb))
                 if (dome) setCullingMode(MaterialCullingMode.FRONT)
-                if (dome || translucent) setBlendingMode(BlendingMode.TRANSPARENT)
+                if (streak) setCullingMode(MaterialCullingMode.NONE)
+                if (dome || translucent || soft || streak) setBlendingMode(BlendingMode.TRANSPARENT)
+                if (soft || streak) setDepthWrite(false)
+                if (streak) {
+                    val tex = textures.global("rain_streak") {
+                        WeatherTextures.create("scene_rain_streak_tex", 64, 256, WeatherTextures.rainStreakPixels(64, 256))
+                    }
+                    WeatherTextures.bind(this, tex)
+                }
             }
         }
         return parent.child(name, position, ModelEntity(mesh, mat)).apply { scale(uniform(size)) }
@@ -158,16 +181,41 @@ internal class SceneResourceRegistry {
     }
 
     @MainThread
+    fun flameResources(): FlameSharedResources {
+        check(!closed)
+        flameShared?.let { return it }
+        val created = FlameSharedResources { res ->
+            try {
+                res.toGlobal()
+                check(res.valid) { "Invalid flame scene resource" }
+                extraResources.add(res)
+            } catch (error: Exception) {
+                release(res)
+                throw error
+            }
+        }
+        flameShared = created
+        return created
+    }
+
+    @MainThread
     fun closeAll() {
         if (closed) return
         closed = true
         generation++
+        flameShared = null
+        // Reverse order releases dependent Materials before their backing TextureResources.
+        for (i in extraResources.lastIndex downTo 0) release(extraResources[i])
+        extraResources.clear()
+        // Release materials before backing textures so no live material references a closed texture.
         materials.values.forEach(::release)
+        textures.values.forEach(::release)
         meshes.values.forEach(::release)
         shapes.values.forEach(::release)
         physics.values.forEach(::release)
         physics.clear()
         materials.clear()
+        textures.clear()
         meshes.clear()
         shapes.clear()
     }
@@ -181,7 +229,7 @@ internal class SceneResourceRegistry {
     }
 
     // Unit XZ torus. Explicit section and axis keep tiny halos and metre-scale waves consistent.
-    private fun ringMesh(): MeshResource {
+    private fun ringMesh(section: Float): MeshResource {
         val steps = 48
         val vertices = ArrayList<Vector3>(steps * 4)
         val indices = ArrayList<Int>(steps * 24)
@@ -189,8 +237,8 @@ internal class SceneResourceRegistry {
             val a = TAU * i / steps
             for (j in 0..3) {
                 val b = TAU * j / 4
-                val radius = 1f + 0.026f * cos(b)
-                vertices.add(Vector3(radius * cos(a), 0.026f * sin(b), radius * sin(a)))
+                val radius = 1f + section * cos(b)
+                vertices.add(Vector3(radius * cos(a), section * sin(b), radius * sin(a)))
                 val p = i * 4 + j
                 val q = i * 4 + (j + 1) % 4
                 val r = (q + 4) % (steps * 4)
@@ -198,7 +246,62 @@ internal class SceneResourceRegistry {
                 indices.addAll(listOf(p, q, r, p, r, s))
             }
         }
-        return MeshResource.createWithMeshModel(MeshModel(vertices, indices), name = "halo_mesh")
+        val name = if (section > 0.026f) "halo_glow_mesh" else "halo_mesh"
+        return MeshResource.createWithMeshModel(MeshModel(vertices, indices), name = name)
+    }
+
+    // Open unit cone, apex at the lantern and axis along local +Z. Only the near wall
+    // contributes opacity, so the sweeping beam has no bright end cap.
+    private fun beamMesh(): MeshResource {
+        val sides = 24
+        val vertices = arrayListOf(ORIGIN)
+        val indices = ArrayList<Int>(sides * 3)
+        for (i in 0 until sides) {
+            val a = TAU * i / sides
+            vertices.add(Vector3(cos(a), sin(a), 1f))
+            indices.addAll(listOf(0, 1 + (i + 1) % sides, 1 + i))
+        }
+        val fade = List(vertices.size) { vertexAlpha(if (it == 0) 1f else 0f) }
+        return MeshResource.createWithMeshModel(MeshModel(vertices, indices, colors = fade), name = "lantern_cone")
+    }
+
+    // One continuous tapered tube per strand instead of a ModelEntity for every chord.
+    private fun filamentMesh(strand: Int): MeshResource {
+        val steps = 96
+        val sides = 6
+        val vertices = ArrayList<Vector3>((steps + 1) * sides)
+        val indices = ArrayList<Int>(steps * sides * 6)
+        for (i in 0..steps) {
+            val t = i.toFloat() / steps
+            val p = filamentOffset(strand, t)
+            val width = 0.00046f + 0.00072f * sin(TAU * 0.5f * t)
+            for (j in 0 until sides) {
+                val a = TAU * j / sides
+                vertices.add(Vector3(p.x + width * cos(a), p.y + width * sin(a), MAGNET * t))
+                if (i == 0) continue
+                val u = i * sides + j
+                val v = i * sides + (j + 1) % sides
+                indices.addAll(listOf(u - sides, v - sides, v, u - sides, v, u))
+            }
+        }
+        return MeshResource.createWithMeshModel(MeshModel(vertices, indices), name = "filament_$strand")
+    }
+
+    private fun rainStreakMesh(): MeshResource {
+        val v = listOf(
+            Vector3(-0.5f, 0.5f, 0f), Vector3(0.5f, 0.5f, 0f),
+            Vector3(0.5f, -0.5f, 0f), Vector3(-0.5f, -0.5f, 0f),
+            Vector3(0f, 0.5f, -0.5f), Vector3(0f, 0.5f, 0.5f),
+            Vector3(0f, -0.5f, 0.5f), Vector3(0f, -0.5f, -0.5f),
+        )
+        val uv = listOf(
+            Vector2(0f, 0f), Vector2(1f, 0f), Vector2(1f, 1f), Vector2(0f, 1f),
+            Vector2(0f, 0f), Vector2(1f, 0f), Vector2(1f, 1f), Vector2(0f, 1f),
+        )
+        return MeshResource.createWithMeshModel(
+            MeshModel(v, listOf(0, 2, 1, 0, 3, 2, 4, 6, 5, 4, 7, 6), uv0 = uv),
+            name = "rain_streak_mesh",
+        )
     }
 
     private fun jewelMesh(): MeshResource {

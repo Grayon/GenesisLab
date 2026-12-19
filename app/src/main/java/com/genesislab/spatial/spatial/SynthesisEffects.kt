@@ -26,7 +26,6 @@ private const val FLASH_PEAK = 0.62f
 private const val FLASH_MAX_RADIUS = 0.048f
 private const val EVOLUTION_SECONDS = 1.25f
 private const val SPARKS_PER_LAYER = 14
-private const val THREAD_SEGMENTS = 16
 private const val WARM_WHITE = 0xFFF2CC
 private const val CYAN = 0x52DAFF
 // SceneResourceRegistry's unit torus has a 0.026 section and the jewel tips are at Y = ±1.6.
@@ -39,6 +38,54 @@ internal enum class BurstTier(val seconds: Float, val scale: Float, val ringCoun
     SUBTLE(0.55f, 0.40f, 1, 8), // 286 mm × 0.40 = 114.4 mm
     ICONIC(1.05f, 1f, 4, 2 * SPARKS_PER_LAYER),
     WEATHER_SPECTACLE(0.75f, 0.64f, 2, SPARKS_PER_LAYER),
+}
+
+// Mesh rings and travelling beads sample the same curve. Z is scaled separately to fit the gap.
+internal fun filamentOffset(strand: Int, t: Float): Vector3 {
+    val arch = sin(TAU * 0.5f * t)
+    val twist = TAU * (1.6f * t - 0.125f)
+    val r = if (strand == 0) 0.013f * arch else -0.013f * arch
+    return Vector3(r * cos(twist), 0.044f * arch + r * sin(twist), 0f)
+}
+
+private enum class Palette(val primary: Int, val accent: Int, val highlight: Int, val echo: Int) {
+    DEFAULT(AQUA, GOLD, ICE, VIOLET),
+    FIRE(0xFF5A1F, 0xFFD24D, 0xFFF0B8, 0xFF843D),
+    WATER(0x38D4FF, 0xE8FFFF, 0xF7FFFF, 0x5C9DFF),
+    NATURE(0x3DF28B, 0xFFE066, 0xEEFFD1, 0x8FFF73),
+    STORM(0x4CE8FF, 0x9D6BFF, 0xF2FCFF, 0x9D6BFF),
+    COSMOS(0xB67DFF, 0xFFD859, 0xFFF1FF, 0xEF93FF),
+}
+
+private fun distanceRgb(a: Int, b: Int): Int {
+    val r = (a shr 16 and 255) - (b shr 16 and 255)
+    val g = (a shr 8 and 255) - (b shr 8 and 255)
+    val blue = (a and 255) - (b and 255)
+    return r * r + g * g + blue * blue
+}
+
+private fun paletteFor(primary: Int, accent: Int): Palette {
+    // Some catalog swatches deliberately differ from their discharge (e.g. violet lightning).
+    val rgb = primary and 0xFFFFFF
+    val trim = accent and 0xFFFFFF
+    when (rgb) {
+        0x9755FF -> if (trim == 0xFFF49A) return Palette.STORM
+        0x42438F -> if (trim == 0xA9A0FF) return Palette.STORM
+        0xFF9925, 0xFFD541, 0x26349E, 0x353F93, 0xAAB9F7, 0x8850EA -> return Palette.COSMOS
+        0x126343, 0x399579, 0xAF742E, 0xED5499, 0xB274E2 -> return Palette.NATURE
+        0x075ABC, 0x2762CB, 0x198BEE, 0x1394CF -> return Palette.WATER
+    }
+    var closest = Palette.DEFAULT
+    var best = Int.MAX_VALUE
+    for (i in Palette.entries.indices) {
+        val palette = Palette.entries[i]
+        val d = 2 * distanceRgb(rgb, palette.primary) + distanceRgb(trim, palette.accent)
+        if (d < best) {
+            best = d
+            closest = palette
+        }
+    }
+    return closest
 }
 
 private fun easeOut(t: Float) = t * (2f - t)
@@ -54,8 +101,8 @@ private fun Node.opacity(initial: Float): OpacityControllerComponent {
 @MainThread
 internal class SynthesisEffects(desk: Entity, private val registry: SceneResourceRegistry) {
     private val root = desk.child("effects").entity
-    private val yaw = Array(1440) { EulerAngles(0f, it * 0.25f, 0f) }
-    private val pitch = Array(721) { EulerAngles(it * 0.25f - 90f, 0f, 0f) }
+    private val yaw = Array(1440) { EulerAngles(0f, it * 0.25f, 0f).toQuat() }
+    private val pitch = Array(721) { EulerAngles(it * 0.25f - 90f, 0f, 0f).toQuat() }
     private val pulse = FloatArray(yaw.size) { 0.5f + 0.5f * sin(TAU * it / yaw.size) }
 
     private fun turnIndex(turns: Float): Int =
@@ -64,6 +111,7 @@ internal class SynthesisEffects(desk: Entity, private val registry: SceneResourc
     private fun shimmer(turns: Float) = pulse[turnIndex(turns)]
 
     // Spin the tilted plane about the desk normal. Spinning a flat, uniform torus is invisible.
+    @MainThread
     private inner class Halo(parent: Entity, name: String, color: Int, tilt: Float, y: Float = 0f) {
         val pivot = parent.child("${name}_pivot", Vector3(0f, y, 0f))
         val rim = registry.model(pivot.entity, name, Geometry.RING, color, 1f, translucent = true)
@@ -100,6 +148,10 @@ internal class SynthesisEffects(desk: Entity, private val registry: SceneResourc
     private val targetAnchor = root.child("magnet_anchor")
     private val targetOuter = Halo(targetAnchor.entity, "magnet_target", AQUA, 8f, -0.037f)
     private val targetInner = Halo(targetAnchor.entity, "magnet_inner", GOLD, -13f, -0.028f)
+    private val outerGlow = registry.model(targetOuter.rim.entity, "lock_aura", Geometry.HALO_GLOW,
+        AQUA, 1f, translucent = true).opacity(0f)
+    private val innerGlow = registry.model(targetInner.rim.entity, "lock_bloom", Geometry.HALO_GLOW,
+        GOLD, 1f, translucent = true).opacity(0f)
 
     // Anchor at the supplied source and separate yaw, pitch and stretch. No midpoint allocation,
     // no combined XYZ lookup grid, and no axial squash on the six spherical beads.
@@ -109,21 +161,19 @@ internal class SynthesisEffects(desk: Entity, private val registry: SceneResourc
     private val threadGlow = threads.opacity(0.45f)
     private val stretch = samples(521) { Vector3(1f, 1f, it.coerceAtLeast(0.001f)) }
     private val axial = samples(1041) { Vector3(0f, 0f, it * MAGNET) }
-    private val helix = Array(2) { strand ->
-        samples(385) { t ->
-            val arch = sqrt(4f * t * (1f - t))
-            val twist = TAU * (1.25f * t - 0.125f)
-            val r = if (strand == 0) 0.012f * arch else -0.012f * arch
-            Vector3(r * cos(twist), 0.052f * arch + r * sin(twist), 0f)
-        }
+    private val helix = Array(2) { strand -> samples(385) { filamentOffset(strand, it) } }
+    private val flowSizes = samples(193) { t ->
+        val width = 0.88f + 0.18f * t
+        Vector3(width, width, 1f)
     }
     private val carriers = Array(6) { axis.entity.child("flow_$it") }
-    private val cool = Filaments("cool", CYAN, ICE, 0.0015f)
-    private val hot = Filaments("hot", GOLD, WARM_WHITE, 0.0023f)
+    private val cool = Filaments("cool", CYAN, ICE)
+    private val hot = Filaments("hot", GOLD, WARM_WHITE)
     private val coolSize = samples(193) { uniform(0.0001f + 0.0043f * sin(it * TAU * 0.5f)) }
     private val beadSize = samples(193) { uniform(0.0001f + 0.006f * sin(it * TAU * 0.5f)) }
 
-    private inner class Filaments(name: String, primary: Int, secondary: Int, width: Float) {
+    @MainThread
+    private inner class Filaments(name: String, primary: Int, secondary: Int) {
         private val lines = threads.entity.child("${name}_threads")
         val beads = Array(carriers.size) { i ->
             registry.model(carriers[i].entity, "${name}_bead_$i", Geometry.BALL,
@@ -131,25 +181,8 @@ internal class SynthesisEffects(desk: Entity, private val registry: SceneResourc
         }
 
         init {
-            // Each chord joins samples of the same path the beads use. Stretch the finished pair
-            // along local Z as the gap changes, leaving the arch and winding radius intact.
-            for (strand in helix.indices) {
-                val path = helix[strand]
-                val dz = MAGNET / THREAD_SEGMENTS
-                for (i in 0 until THREAD_SEGMENTS) {
-                    val a = path[i * path.lastIndex / THREAD_SEGMENTS]
-                    val b = path[(i + 1) * path.lastIndex / THREAD_SEGMENTS]
-                    val dx = b.x - a.x
-                    val dy = b.y - a.y
-                    val length = sqrt(dx * dx + dy * dy + dz * dz)
-                    val center = Vector3((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f, (i + 0.5f) * dz)
-                    val piece = registry.model(lines.entity, "${name}_thread_${strand}_$i", Geometry.BOX,
-                        if (strand == 0) primary else secondary, 1f, center, translucent = true)
-                    piece.scale(Vector3(width, width, length + width * 0.35f))
-                    piece.rotate(EulerAngles(atan2(-dy, sqrt(dx * dx + dz * dz)) * 360f / TAU,
-                        atan2(dx, dz) * 360f / TAU, 0f))
-                }
-            }
+            registry.model(lines.entity, "${name}_thread_a", Geometry.THREAD_A, primary, 1f, translucent = true)
+            registry.model(lines.entity, "${name}_thread_b", Geometry.THREAD_B, secondary, 1f, translucent = true)
         }
 
         fun show(visible: Boolean) {
@@ -177,33 +210,46 @@ internal class SynthesisEffects(desk: Entity, private val registry: SceneResourc
 
     private val burst = root.child("burst")
     private val burstScales = Array(BurstTier.entries.size) { uniform(BurstTier.entries[it].scale) }
-    // One transparent unlit sphere from the scene registry. A second shell compounds opacity.
-    private val flash = registry.model(burst.entity, "convergence", Geometry.BALL, ICE, 0.01f,
-        translucent = true)
-    private val flashGlow = flash.opacity(0f)
     private val flashSize = samples(192) { uniform(0.001f + (FLASH_MAX_RADIUS - 0.001f) * it) }
     private val release = burst.entity.child("release")
-    private val shocks = arrayOf(
-        Halo(release.entity, "shock_aqua", AQUA, 4f),
-        Halo(release.entity, "shock_gold", GOLD, -9f),
-        Halo(release.entity, "shock_ice", ICE, 13f),
-        Halo(release.entity, "shock_violet", VIOLET, -17f),
-    )
+
+    // Only the active family is enabled. All families share motion tables, meshes and discovery effects.
+    @MainThread
+    private inner class BurstGroup(palette: Palette) {
+        private val key = palette.name.lowercase()
+        val node = burst.entity.child("burst_$key")
+        val flash = registry.model(node.entity, "convergence_$key", Geometry.BALL,
+            palette.highlight, 0.01f, translucent = true)
+        val flashGlow = flash.opacity(0f)
+        val shocks = arrayOf(
+            Halo(node.entity, "shock_${key}_primary", palette.primary, 4f),
+            Halo(node.entity, "shock_${key}_accent", palette.accent, -9f),
+            Halo(node.entity, "shock_${key}_light", palette.highlight, 13f),
+            Halo(node.entity, "shock_${key}_echo", palette.echo, -17f),
+        )
+        val sparks = Array(2 * SPARKS_PER_LAYER) { i ->
+            registry.model(node.entity, "spark_${key}_$i", Geometry.JEWEL, when (i % 4) {
+                0 -> palette.highlight
+                1 -> palette.primary
+                2 -> palette.accent
+                else -> if (i < SPARKS_PER_LAYER) palette.primary else palette.echo
+            }, 0.006f, translucent = true).apply {
+                rotate(EulerAngles(18f, i * 37f, i * 47f))
+            }
+        }
+
+        init { node.show(false) }
+    }
+
+    private val groups = Array(Palette.entries.size) { BurstGroup(Palette.entries[it]) }
+    private var group = groups[Palette.DEFAULT.ordinal]
+    private val sparks get() = group.sparks
+    private val shocks get() = group.shocks
     private val shockRadii = floatArrayOf(0.286f, 0.246f, 0.209f, 0.173f)
     private val shockSizes = Array(shocks.size) { i ->
         samples(241) { t -> uniform(0.014f + (shockRadii[i] - 0.014f) * easeOut(t)) }
     }
 
-    private val sparks = Array(2 * SPARKS_PER_LAYER) { i ->
-        registry.model(burst.entity, "spark_$i", Geometry.JEWEL, when (i % 4) {
-            0 -> ICE
-            1 -> AQUA
-            2 -> GOLD
-            else -> if (i < SPARKS_PER_LAYER) WARM_WHITE else VIOLET
-        }, 0.006f, translucent = true).apply {
-            rotate(EulerAngles(18f, i * 37f, i * 47f))
-        }
-    }
     private val inward = Array(sparks.size) { i ->
         val a = TAU * i / sparks.size
         samples(25) { t ->
@@ -234,10 +280,11 @@ internal class SynthesisEffects(desk: Entity, private val registry: SceneResourc
     private val sparkSize = samples(128) { uniform(0.0001f + 0.008f * it) }
     private val dustTrails = release.entity.child("dust_trails")
     private val tails = Array(SPARKS_PER_LAYER) { i ->
-        DustTail(sparkPaths[i + SPARKS_PER_LAYER], i, if (i % 2 == 0) WARM_WHITE else AQUA)
+        DustTail(sparkPaths[i + SPARKS_PER_LAYER], i, if (i % 2 == 0) WARM_WHITE else ICE)
     }
 
     // The two tips of each tapered streak follow the head and a sample about 60 ms behind it.
+    @MainThread
     private inner class DustTail(path: Array<Vector3>, index: Int, color: Int) {
         private val node = registry.model(dustTrails.entity, "dust_tail_$index", Geometry.JEWEL,
             color, 1f, translucent = true)
@@ -257,7 +304,7 @@ internal class SynthesisEffects(desk: Entity, private val registry: SceneResourc
             val x = path[i].x - centers[i].x
             val y = path[i].y - centers[i].y
             val z = path[i].z - centers[i].z
-            EulerAngles(atan2(sqrt(x * x + z * z), y) * 360f / TAU, atan2(x, z) * 360f / TAU, 0f)
+            EulerAngles(atan2(sqrt(x * x + z * z), y) * 360f / TAU, atan2(x, z) * 360f / TAU, 0f).toQuat()
         }
 
         fun pose(t: Float): Float {
@@ -412,7 +459,16 @@ internal class SynthesisEffects(desk: Entity, private val registry: SceneResourc
         updateFlow(0f)
     }
 
-    fun combine(point: Vector3, first: Boolean, tier: BurstTier = BurstTier.ICONIC) {
+    fun combine(
+        point: Vector3, first: Boolean, tier: BurstTier = BurstTier.ICONIC,
+        primaryRgb: Int = AQUA, accentRgb: Int = GOLD,
+    ) {
+        val next = groups[paletteFor(primaryRgb, accentRgb).ordinal]
+        if (group !== next) {
+            group.node.show(false)
+            group = next
+        }
+        group.node.show(true)
         this.tier = tier
         burst.place(point)
         burst.scale(burstScales[tier.ordinal])
@@ -467,10 +523,14 @@ internal class SynthesisEffects(desk: Entity, private val registry: SceneResourc
 
     private fun updateFlow(dt: Float) {
         flowPhase = (flowPhase + dt * (if (strong) 2.15f else 0.9f)) % 1f
-        val t = shimmer(flowPhase * 2f)
+        val t = shimmer(flowPhase)
+        val swell = shimmer(flowPhase - 0.18f)
+        axis.scale(flowSizes.at(swell))
+        outerGlow.opacity = (if (strong) 0.24f else 0.13f) + 0.14f * swell
+        innerGlow.opacity = (if (strong) 0.26f else 0.15f) + 0.12f * (1f - swell)
         targetOuter.pose(haloSize.at(0.57f + 0.43f * t), flowPhase, 0.53f + 0.42f * t)
         targetInner.pose(haloSize.at(0.39f * (1f - t)), -flowPhase, 0.95f - 0.35f * t)
-        threadGlow.opacity = (if (strong) 0.57f else 0.32f) + 0.22f * t
+        threadGlow.opacity = (if (strong) 0.64f else 0.39f) + 0.27f * t
         val beads = if (strong) hot.beads else cool.beads
         val sizes = if (strong) beadSize else coolSize
         for (i in carriers.indices) {
@@ -495,6 +555,8 @@ internal class SynthesisEffects(desk: Entity, private val registry: SceneResourc
 
     // The flash keeps contracting as the first rings leave the contact point.
     private fun updateFlash(): Float {
+        val flash = group.flash
+        val flashGlow = group.flashGlow
         if (burstAge >= FLASH_END_SECONDS) {
             if (flash.entity.selfEnabled) {
                 flashGlow.opacity = 0f
@@ -540,7 +602,7 @@ internal class SynthesisEffects(desk: Entity, private val registry: SceneResourc
         val peak = if (iconic) 0.92f else 0.78f
         for (i in 0 until tier.ringCount) {
             val age = (t - i * stagger) / (1f - i * stagger)
-            // Use the violet rim for the second weather pulse, echoing the cyan/violet bolt.
+            // The second weather pulse uses the compact echo rim.
             val index = if (tier == BurstTier.WEATHER_SPECTACLE && i == 1) shocks.lastIndex else i
             val shock = shocks[index]
             shock.pivot.show(age >= 0f)

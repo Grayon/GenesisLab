@@ -472,7 +472,7 @@ class QA:
                         for enc in ("ascii", "utf-16le"))
         self.log("APK", sha256=sha(APK), bytes=APK.stat().st_size, stored_total=counts,
                  material_hits=hits)
-        require(counts == {".glb": [42, 42], ".wav": [9, 9]}, "Unexpected resources")
+        require(counts == {".glb": [42, 42], ".wav": [17, 17]}, "Unexpected resources")
         require("AndroidManifest.xml" in hits and "classes.dex" in hits and not any(hits.values()),
                 "DEX or manifest audit failed")
 
@@ -480,6 +480,7 @@ class QA:
         ready()
         require(run("pico-cli", "shell", "getprop", "sys.boot_completed",
                     "--device", DEVICE) == "1", "AVD not booted")
+        adb("shell", "am", "force-stop", "com.b612.echoes")
         adb("logcat", "-b", "crash", "-c")
         adb("shell", "am", "force-stop", PACKAGE)
         install = cli("app", "install", str(APK), "--replace")

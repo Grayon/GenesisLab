@@ -17,29 +17,45 @@ HERE = Path(__file__).resolve().parent
 RECIPES = HERE.parent / "app/src/main/assets/data/elements_recipes.json"
 PI, TAU, sin, cos = math.pi, math.tau, math.sin, math.cos
 O, X, Y, Z = (0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1)
-GOLD, BRONZE, DARK, COPPER = "D9AB62", "957044", "383B38", "B57348"
-TIMBER, BARK, STONE, LIGHT, IVORY = "956543", "624534", "88857C", "FFD494", "F4EBD6"
+GOLD, BRONZE, DARK, COPPER = "FFD378", "B67B37", "192438", "EA8652"
+TIMBER, BARK, STONE, LIGHT, IVORY = "AC6738", "593125", "827E79", "FFBA54", "FFF2CF"
 UNLIT = "KHR_materials_unlit"
 # metallic, roughness, seamless tile, nominal tile size (mm), alpha
 PBR = {
-    "sea":     (.04, .07, "ripples", 76, 1),
-    "brass":   (.88, .22, "brushed", 38, 1),
+    "sea":     (.04, .14, "ripples", 76, 1),
+    "brass":   (.74, .26, "brushed", 38, 1),
+    "snow":    (0, .46, "frost", 29, 1),
     "granite": (.06, .58, "gneiss", 42, 1),
     "soil":    (0, .88, "loam", 49, 1),
-    "leaf":    (0, .88, "lichen", 21, 1),
-    "wood":    (0, .88, "oak", 27, 1),
-    "tile":    (0, .88, "pantile", 16, 1),
+    "leaf":    (0, .52, "lichen", 21, 1),
+    "wood":    (0, .66, "oak", 27, 1),
+    "tile":    (.02, .39, "pantile", 16, 1),
     "coat":    (0, .88, "silk", 20, 1),
     "cloud":   (0, .88, "vapour", 31, 1),
-    "glass":   (.04, .06, "frost", 36, .32),
-    "gem":     (.04, .06, "frost", 38, .83),
+    "glass":   (.04, .11, "frost", 36, .24),
+    "gem":     (.08, .14, "frost", 38, .68),
+    "flame":   (.02, .31, "frost", 24, 1),
+    "opal":    (.18, .21, "frost", 32, 1),
+    "window":  (0, .29, None, 1, 1),
+    "molten":  (0, .36, None, 1, 1),
+    "corona":  (.06, .24, None, 1, 1),
     "scales":  (.04, .25, "scales", 12, 1),
     "mist":    (0, .88, "vapour", 60, .54),
+    "rainbow": (0, 1, "vapour", 60, 1),
     "light":   (0, 1, None, 1, 1),
     "beam":    (0, 1, None, 1, 1),
     "stellar": (0, 1, "halo", 1, 1),
 }
-LIGHTS = {"light", "beam", "stellar"}
+LIGHTS = {"light", "beam", "stellar", "rainbow"}
+# Linear radiance on lit surfaces only. Unlit geometry uses its vertex hue
+# directly, including the alpha falloff on the beacon and stars.
+EMISSION = {
+    "window": (.98, .41, .065), "molten": (.93, .085, .006),
+    "corona": (1., .47, .075), "cloud": (.115, .14, .175),
+    "flame": (.66, .045, .003),
+    "snow": (.095, .115, .14), "brass": (.045, .02, .003),
+}
+FINE_TILES = {"brushed", "oak", "pantile", "ripples", "gneiss"}
 
 
 def check(ok, message):
@@ -152,7 +168,7 @@ def texture(name):
     if name in TILES:
         return TILES[name]
     rng = random.Random("Genesis M6 "+name)
-    n = 128
+    n = 256 if name in FINE_TILES else 128
     grids = {s: [rng.uniform(-1, 1) for _ in range(s*s)] for s in (4, 8, 16, 32, 64)}
 
     def noise(u, v, s):
@@ -177,18 +193,21 @@ def texture(name):
                 raw.extend((255, 255, 255, round(255*clamp(math.exp(-70*t*t)+.22*math.exp(-18*t*t)-.003))))
                 continue
             if name == "brushed":
-                value = 235+9*sin(57*TAU*v+.52*a)+7*noise(u, v*8, 8)+4*grit
+                value = 241+7*sin(71*TAU*v+.42*a)+10*noise(u,v*12,8)+5*b+3*grit
             elif name == "oak":
                 grain = sin(TAU*(13*v+1.3*a+.5*b+.12*c))
-                value = 225+17*f+10*grain-29*max(grain, 0)**7+8*grit
+                value = 230+19*f+11*grain-38*max(grain,0)**9+6*sin(59*TAU*v+7*f)+6*grit
             elif name == "pantile":
                 t = (v*5) % 1
-                value = 231+12*sin(8*TAU*u)-42*(t < .085)-13*t+9*f+7*grit
+                roll = cos(8*TAU*u)
+                value = 231+17*roll-22*max(0,-roll)**6-52*smooth(.11,0,t)+16*t+11*f+5*grit
             elif name == "ripples":
-                crest = sin(TAU*(7*v+2*f+u))
-                value = 239+8*f+12*crest**8+4*d
+                crest = cos(TAU*(7*v+1.1*f+u))
+                crosswind = cos(TAU*(4*u-11*v+.78*b))
+                value = 229+11*f+28*crest**12+16*crosswind**14+4*d
             elif name == "gneiss":
-                value = 225+20*f+12*d+14*grit-22*abs(sin(4*TAU*v+6*f))**12
+                seam = sin(4*TAU*v+6*f+1.4*c)
+                value = 227+21*f+13*d+11*grit-31*abs(seam)**16+17*max(0,e)**4
             elif name == "lichen":
                 value = 222+22*b+19*c+15*d+13*e+12*grit
             elif name == "silk":
@@ -203,7 +222,9 @@ def texture(name):
                 value = 242+17*f+4*d
             else:
                 value = 229+26*f+15*d+11*e+11*grit
-            g = max(0, min(255, round(value)))
+            # Quantise the fine monochrome grain before lossless PNG compression.
+            step = 3 if name in FINE_TILES else 1
+            g = max(0, min(255, step*round(value/step)))
             raw.extend((g, g, g))
     header = struct.pack(">IIBBBBB", n, n, 8, 6 if name == "halo" else 2, 0, 0, 0)
     data = (b"\x89PNG\r\n\x1a\n"+png_chunk(b"IHDR", header)
@@ -613,45 +634,47 @@ def footing(m, x, z, r, n=8, rise=1, c=STONE, mat="granite", rect=None, level=No
 
 def workbench(m):
     casting(m, O, [(324,0,DARK,"granite"), (335,5,BRONZE,"brass"), (335,9,GOLD,"brass"),
-                   (332,11,"343E40","granite"), (327,15,"253338","granite"),
-                   (327,25,BRONZE,"brass"), (333,29,GOLD,"brass"), (333,31,"DDB875","brass"),
-                   (329,34,"3B484B","granite"), (274,34,BRONZE,"brass"), (272,35,GOLD,"brass"),
-                   (269,34,"46565B","granite"), (266,31,DARK,"granite"), (266,6,BRONZE,"brass"),
+                   (332,11,"293850","granite"), (327,15,"122034","granite"),
+                   (327,25,BRONZE,"brass"), (333,29,GOLD,"brass"), (333,31,"FFE4A0","brass"),
+                   (329,34,"223249","granite"), (274,34,BRONZE,"brass"), (272,35,GOLD,"brass"),
+                   (269,34,"35485F","granite"), (266,31,DARK,"granite"), (266,6,BRONZE,"brass"),
                    (271,0,"202830","granite")], 96)
-    for r,w,c in ((325,.62,GOLD),(316,.35,BRONZE),(281,.65,GOLD)):
+    for r,w,c in ((325,.62,GOLD),(316,.49,GOLD),(281,.65,GOLD)):
         casting(m,O,[(r-w,33.9,c,"brass"),(r+w,34.04,c,"brass"),(r,34.42,c,"brass")],96)
     for i, a in enumerate(around(144)):
         size = 11 if i%6 == 0 else 7 if i%3 == 0 else 3.4
         p = polar(324-size*.5,a,34.15)
-        u, v = polar(size/2,a), polar(.68 if i%3==0 else .35,a+PI/2)
+        u, v = polar(size/2,a), polar(.9 if i%3==0 else .48,a+PI/2)
         m.quad(sub(sub(p,u),v),add(sub(p,u),v),add(add(p,u),v),sub(add(p,u),v),
                GOLD if i%3==0 else BRONZE,"brass",Y)
-    for a in around(8):
+    for index,a in enumerate(around(8)):
         p = polar(299,a,34)
         for i,b in enumerate(around(8,a)):
             q = add(p, polar((15 if i%4==0 else 25) if not i%2 else 9,b))
             for s in (-1,1):
-                m.tri(q, add(p,polar(4,b+s*PI/4)), add(p,(0,2.1,0)),
+                m.tri(q, add(p,polar(5.5,b+s*PI/4)), add(p,(0,2.7,0)),
                       GOLD if s>0 else BRONZE,"brass",Y)
-        ell(m,add(p,Y),(3.5,2.1,3.5),"416E68","gem",8,3)
+        hue = ("39FFF2","FFAE42","82FF87","9AD8FF")[index%4]
+        lathe(m,p,[(.5,5.4,BRONZE),(2.45,4.9,GOLD),(2.8,4.1,"FFF0B2")],"brass",8,False)
+        lathe(m,p,[(2.8,4.1,hue),(4.4,2.8,hue),(4.95,0,"FFFFF4")],"light",8,False,False)
     trays = [polar(301,a,34) for a in around(8, PI/8)[:4]]
     m.meta["trayCentres"] = [metres(add(p,(0,5,0))) for p in trays]
     for p in trays:
         casting(m,p,[(24,0,BRONZE,"brass"),(27,2,BRONZE,"brass"),(26,5,GOLD,"brass"),
                      (22,4.82,"574130","brass"),(21,4,"B48049","brass"),(19,1,DARK,"granite"),
                      (19,0,DARK,"granite")],24)
-        m.cap(circle(add(p,Y),19,24),"293539","granite",Y)
+        m.cap(circle(add(p,Y),19,24),"15243A","granite",Y)
         for i,t in enumerate(around(16)):
             if i%4 == 0:
                 block(m,add(p,polar(16.5,t,1.55)),(6,1,3.8),GOLD,"brass",t)
-                block(m,add(p,polar(17,t,2.08)),(5,.1,1.4),"302F2B","granite",t)
+                block(m,add(p,polar(17,t,2.08)),(5,.1,1.4),"7EFBE8","light",t)
             a,b = [add(p,polar(22.5,t+s*.013,4.89)) for s in (-1,1)]
             m.tri(a,b,add(p,polar(25.5,t,5)),DARK,"granite",Y)
 
 
 def ocean(m):
     n = 96
-    g, last, old = m.group(), [(0,29,0)]*n, ["123B50"]*n
+    g, last, old = m.group(), [(0,29,0)]*n, ["092D79"]*n
     m.water_surface = g
     rings = [20,43,66,89,110,130,149,166,179,191,201,206,211,215,219,223,228,234,240,247,253,259,264]
     for r in rings:
@@ -660,8 +683,10 @@ def ocean(m):
             x, _, z = polar(r,a)
             wave = .55*sin(.24*x+.18*z)+.34*cos(.12*x-.32*z)+.16*sin(29*a+r*.65)
             y = 29+wave*smooth(201,214,r)*smooth(265,258,r)
-            shoal = smooth(70,213,r)*smooth(265,214,r)
-            c = mix("12475F","57B4AD",shoal+.05*sin(7*a+.11*r))
+            shoal = smooth(62,215,r)*smooth(265,215,r)
+            depth = clamp(shoal+.055*sin(7*a+.11*r)+.04*wave)
+            c = mix("103D9B","008FD1",smooth(0,.53,depth))
+            c = mix(c,"31F3D8",smooth(.43,1,depth))
             row.append((x,y,z))
             colors.append(shade(c,1+.08*wave))
         for j in range(n):
@@ -673,7 +698,7 @@ def ocean(m):
             else:
                 m.quad(*pt,tints,"sea",Y,g)
         last,old = row,colors
-    lathe(m,O,[(0,242,"143944"),(6,258,"1F505A"),(17,265,"245F70"),(29,264,"12475F")],
+    lathe(m,O,[(0,242,"081C51"),(6,258,"0E3B80"),(17,265,"0B64A8"),(29,264,"103D9B")],
           "sea",n,caps=False)
     m.cap(circle(O,242,n),"193E4A","granite",mul(Y,-1))
     rng = random.Random(787)
@@ -686,7 +711,7 @@ def ocean(m):
             w = .08+sin(PI*t)*rng.uniform(.4,1.5)
             p = [polar(r+s*w+1.8*sin(6*t),a+t*span,30.13+.18*sin(t*PI)) for s in (-1,1)]
             if pts:
-                m.quad(*pts,*reversed(p),mix("84C8BD","F4F5E2",rng.random()),"cloud",Y)
+                m.quad(*pts,*reversed(p),mix("6AF2E5","FCFFFA",rng.random()),"cloud",Y)
             pts = p
     m.meta.update(waterline=.029, radius=.265)
 
@@ -723,12 +748,12 @@ def island(m):
     def tint(q):
         x,h,z = q
         f = .5+.26*sin(.08*x+.04*z)+.15*cos(.22*z-.079*x)+.09*sin(.39*x)
-        c = mix("526C3D","A1A65F",f)
-        c = mix(mix("705544","DBC392",smooth(1,9,h)),c,smooth(10,25,h))
-        rock = mix("545353","9C9690",.32+f*.38+.22*cos(.56*h))
+        c = mix("196944","A3CD50",f)
+        c = mix(mix("75523B","F2CF8C",smooth(1,9,h)),c,smooth(10,25,h))
+        rock = mix("354255","AB9B85",.32+f*.38+.22*cos(.56*h))
         c = mix(c,rock,smooth(55,92,h+f*14-8))
         snow = (130 if x < 30 else 106)+10*sin(.17*x+.13*z)+4*cos(z*.38)
-        return mix(c,"F6F6EB",smooth(snow-9,snow+9,h))
+        return mix(c,"FFFEFB",smooth(snow-7,snow+4,h))
     # Emit terrain first in each primitive. Read-back reconstructs the surface
     # from precisely these indexed triangles, independent of the modelling grid.
     for a,b,c in TERRAIN:
@@ -736,8 +761,9 @@ def island(m):
         cliff = n[1] < .66 and min(a[1],b[1],c[1]) > 17
         colors = [tint(q) for q in (a,b,c)]
         if cliff:
-            colors = [mix(col,"827C72",.56*smooth(123,83,q[1])) for q,col in zip((a,b,c),colors)]
-        m.tri(a,b,c,colors,"granite" if cliff else "soil",Y,g,[(x/42,(z+.67*h)/42) for x,h,z in (a,b,c)])
+            colors = [mix(col,"646472",.45*smooth(117,79,q[1])) for q,col in zip((a,b,c),colors)]
+        mat = "snow" if min(min(col) for col in colors)>.72 else "granite" if cliff else "soil"
+        m.tri(a,b,c,colors,mat,Y,g,[(x/42,(z+.67*h)/42) for x,h,z in (a,b,c)])
     m.meta["terrainFaces"] = {k:len(v) for k,v in m.faces.items()}
     coast = GRID[0]+[r[-1] for r in GRID[1:-1]]+GRID[-1][::-1]+[r[0] for r in GRID[-2:0:-1]]
     rim = m.group()
@@ -754,7 +780,7 @@ def island(m):
         if last:
             for j in (0,1):
                 a,b,d,e = last[j],last[j+1],strip[j],strip[j+1]
-                colors = ["95D7CC","378592"] if not j else ["378592","98D3C2"]
+                colors = ["78FBE0","0789BD"] if not j else ["0789BD","74F4DF"]
                 if a[1]-d[1] > 9:
                     colors = ["ECFFFF","A4DFDF"]
                     for k in range(5):
@@ -812,7 +838,7 @@ def tree(m, p, h, seed, broad=False, detail=True):
     bend = rng.uniform(-.07,.07)
     pipe(m,[p,q(bend,.29,.03),q(.02,.55,-.035),q(-.03,.86,.01)],
          [h*.055,h*.041,h*.026,h*.01],["503B2A",BARK,TIMBER,"846949"],"wood",5,False)
-    base = rng.choice(["225341","2A5644","31583D"]) if not broad else rng.choice(["627C34","486E3C"])
+    base = rng.choice(["086049","126A44","246334"]) if not broad else rng.choice(["78A932","439347"])
     for j,a in enumerate(around(5 if detail else 3,seed)):
         t = j/(4 if detail else 2)
         side = (.16 if broad else .12)*(1-.42*t)
@@ -821,7 +847,7 @@ def tree(m, p, h, seed, broad=False, detail=True):
         pipe(m,[start,add(lerp(start,centre,.57),(0,-.037*h,0)),centre],
              [.025*h,.017*h,.008*h],BARK,"wood",4,False)
         r = (.205 if broad else .174)*(1-.28*t)
-        color = shade(base,.88+.26*t+rng.uniform(-.08,.09))
+        color = shade(base,.84+.39*t+rng.uniform(-.08,.09))
         if broad:
             ell(m,centre,mul((r,r*.87,r*.94),h),color,"leaf",7,4,shade(color,1.32),.23,a)
         else:
@@ -894,7 +920,11 @@ def quartz(m,p,r,h,a,c):
         q = add(p,add((0,h*t,0),mul(lean,t)))
         centres.append(q)
         rows.append(circle(q,r*k,6,a+.5) if k else [q])
-    skin(m,rows,centres,["514358",shade(c,.74),c,mix(c,"F8EFFF",.45),"F6ECFF"],"gem",False)
+    skin(m,rows,centres,["302157",shade(c,.69),c,mix(c,"F8EFFF",.45),"F6ECFF"],"gem",False)
+    # A second, narrow crystal sits inside the transparent cut, following its lean.
+    if h >= 32:
+        lathe(m,p,[(h*t,r*w,col,lean[0]*t,lean[2]*t) for t,w,col in
+                   ((.09,0,c),(.52,.62,mix(c,"FFFFFF",.77)),(.89,0,"FFF7FF"))],"light",5,False)
 
 
 def crystals(m):
@@ -902,7 +932,7 @@ def crystals(m):
         for j,a in enumerate(around(4,x)):
             r = (6-j*.7)*s
             p = footing(m,x+7*s*cos(a),z+7*s*sin(a),r,6,.48,"665D69")
-            quartz(m,p,r,(48-j*7)*s,a,"997BB8" if j%2==0 else "99B5CD")
+            quartz(m,p,r,(48-j*7)*s,a,"AD58F7" if j%2==0 else "52C4F3")
 
 
 # ---- Masonry, carpentry and small light sources
@@ -919,23 +949,26 @@ def cottage(m, p, s, roof, yaw=0, chimney=None):
         box(sign*10.8,11.96,0,1.1,1.5,18.3,BARK)
         box(sign*8.85,6.4,7.08,1.3,13.1,1.02,BARK)
         box(sign*5.6,7.1,7.16,4.55,5.8,.72,BARK)
-        box(sign*5.6,7.1,7.57,3.62,4.82,.28,LIGHT,"light")
+        box(sign*5.6,7.1,7.57,3.62,4.82,.28,LIGHT,"window")
         box(sign*5.6,7.1,7.76,.46,5,.28,BARK)
         box(sign*5.6,7.65,7.8,3.7,.44,.28,BARK)
-        box(sign*9.65,7.1,0,.45,4.4,3.5,"FFE3AB","light")
-    box(0,20.8,0,1.85,1.4,18.7,shade(roof,1.16),"tile")
+        box(sign*9.65,7.1,0,.45,4.4,3.5,"FFA637","window")
+    rod(m,pos(0,20.8,-9.4),pos(0,20.8,9.4),1.12*s,shade(roof,1.18),"tile",n=8)
+    for sign in (-1,1):
+        box(sign*5.45,16.16,9.02,14.1,.92,.83,TIMBER,"wood",-sign*.663)
+        box(sign*5.6,7.1,-7.1,3.5,4.7,.36,LIGHT,"window")
     box(0,12.5,7.34,19.2,1.25,1,BARK)
     box(0,4.6,7.16,4.5,9.2,.8,TIMBER)
-    box(0,15.6,7.16,2.6,2.55,.3,"FFE2A2","light")
+    box(0,15.6,7.16,2.6,2.55,.3,"FFD076","window")
     q = chimney or pos(-5,25,-2)
     block(m,add(q,(0,-5*s,0)),mul((3.4,10,3.3),s),"948474","granite",yaw)
     block(m,add(q,(0,-.7*s,0)),mul((4.1,1.4,4),s),"634F40","granite",yaw)
 
 
 def village(m):
-    for x,z,s,a,c,cap in [(27,73,1.02,.45,"954C3F",None),(52,49,1.18,.22,"79473C",(45.1,80.5,46.4)),
-                          (87,57,1.05,-.42,"575E61",None),(99,92,.93,-.67,"A15745",(97.2,66.4,86.5)),
-                          (49,109,.82,.25,"96483A",None)]:
+    for x,z,s,a,c,cap in [(27,73,1.02,.45,"DA5026",None),(52,49,1.18,.22,"B53920",(45.1,80.5,46.4)),
+                          (87,57,1.05,-.42,"38516A",None),(99,92,.93,-.67,"F06B31",(97.2,66.4,86.5)),
+                          (49,109,.82,.25,"C94723",None)]:
         p = footing(m,x,z,13.1*s,8,1.4,"91836F")
         cottage(m,p,s,c,a,cap)
     # A ramp terminates in a longer piled jetty, with two mooring lamps.
@@ -976,7 +1009,7 @@ def lighthouse(m):
     for j in range(12):
         y = 4.85*j
         r = 13-j*.48
-        c = "AD4136" if j//3%2 else "F4E9D4"
+        c = "D5341D" if j//3%2 else "F4E9D4"
         lathe(m,p,[(y,r,c),(y+4.53,r-.44,c),(y+4.85,r-.48,shade(c,.7))],
               "soil",16,caps=False)
     for h in (12,36,50):
@@ -984,7 +1017,7 @@ def lighthouse(m):
         block(m,add(q(h),(0,0,13.72-h*.1)),(2.3,4.6,.5),LIGHT,"light")
     lathe(m,p,[(58.2,7.35,DARK),(60.7,12.4,BRONZE),(62.6,12.4,DARK)],"brass",16,False)
     lathe(m,p,[(63,7,"A9D3E2"),(75,7,"D1EBEB")],"glass",12,caps=False)
-    lathe(m,p,[(63,3.7,"ED9F46"),(68,5.4,"FFEEBA"),(70,5.4,"FFFFE7"),(75,3.6,LIGHT)],"light",12)
+    lathe(m,p,[(63,3.7,"ED9F46"),(68,5.4,"FFEEBA"),(70,5.4,"FFFFE7"),(75,3.6,LIGHT)],"window",12)
     for a in around(8):
         for r,h,w in ((7.2,12.6,.51),(11.4,5.2,.38)):
             v = add(q(62.5),polar(r,a))
@@ -993,9 +1026,7 @@ def lighthouse(m):
     ring(m,q(65.1),11.4,.31,DARK,16,sides=4)
     lathe(m,p,[(75,10,DARK),(76.5,10,COPPER),(83,3.5,"9A5941"),(84,1.6,GOLD),(88,0,BRONZE)],
           "brass",12,False)
-    axis = unit((1,-.13,.57))
-    path = [add(q(69),mul(axis,r)) for r in (5,18,52,108)]
-    pipe(m,path,[3.1,5.4,12,23],[alpha("FFF4BF",f) for f in (.55,.27,.105,0)],"beam",12,False)
+    # Dynamic rotating beam is driven in MicroWorld.kt (lantern_sweep); omit static baked beam.
 
 
 def city(m):
@@ -1019,11 +1050,13 @@ def city(m):
 
 def flames(m,p,s,detail=8):
     for i,(x,z,r,h,dx) in enumerate(((0,0,16,62,8),(-11,4,10,44,-8),(10,5,9,39,5),
-                                    (0,9,7.5,34,-4),(3,-10,9,48,8))):
-        mat = "light" if i in (0,3) else "gem"
-        profile = [(0,0,"A13416",0),(.13,.86,"E95B18",-.12),(.31,1,"FFB33C",.15),
-                   (.53,.72,"FF9D23",.39),(.71,.43,"FA6C12",-.16),(.86,.26,"F96815",.15),
+                                    (0,11,7.5,34,-4),(3,-10,9,48,8))):
+        mat = "corona" if i == 3 else "light" if i == 0 else "flame"
+        profile = [(0,0,"A13416",0),(.13,.86,"EA440B",-.12),(.31,1,"FFA715",.15),
+                   (.53,.72,"FF7813",.39),(.71,.43,"FA4105",-.16),(.86,.26,"F96815",.15),
                    (1,0,"D03D0D",1)]
+        if i == 0:
+            profile = [(t,k,mix("FF4B06","FFEF7A",sin(PI*t)**2),d) for t,k,c,d in profile]
         if i == 3:
             profile = [(t,k,mix("FFB32C","FFF0AB",sin(PI*t)),d) for t,k,c,d in profile]
         lathe(m,add(p,mul((x,0,z),s)),[(t*h*s,k*r*s,c,d*dx*s) for t,k,c,d in profile],
@@ -1032,35 +1065,44 @@ def flames(m,p,s,detail=8):
 
 def campfire(m):
     p = footing(m,5,111,14,12,level=47,c="594B3F")
+    lathe(m,p,[(.15,8.9,"841607"),(1.2,8,"EE3206"),(2.2,0,"FFAC21")],"molten",12)
+    for a in around(8):
+        ell(m,add(p,polar(6.4,a,1.64)),(1.9,1.2,1.6),"FF600B","light",5,2,"FFE368")
     for i,a in enumerate(around(11)):
         ell(m,add(p,polar(11.3,a,2.1)),(3.4,2.4,3.6),shade(STONE,.91+.16*sin(i*3.4)),
             "granite",6,3,rough=.21,ang=a)
     for a in around(3):
         rod(m,add(p,polar(9,a,2)),add(p,polar(8,a+PI+.64,5)),2.1,"653926","wood",1.9,6)
-    flames(m,add(p,(0,3,0)),.37,6)
+    # Living 3D sculpted flames are driven dynamically in MicroWorld.kt via LivingFlameRig.
 
 
 def volcano(m):
     p = footing(m,-35,-83,17,12,level=176,c="4D4642")
     casting(m,p,[(17,0,"4A3A37","granite"),(14,6,"392F2A","granite"),
-                 (10,9,"8A3A26","granite"),(8,5,"CA4C1D","light"),(8,0,DARK,"granite")],16)
-    m.cap(circle(add(p,(0,7,0)),9,16),"FF9422","light",Y)
+                 (10,9,"8A3A26","granite"),(8,5,"CA3010","molten"),(8,0,DARK,"granite")],16)
+    m.cap(circle(add(p,(0,7,0)),9,16),"FFB932","corona",Y)
     for i,path in enumerate([[(-45,-73),(-56,-62),(-53,-48),(-66,-31),(-61,-17),(-74,1)],
                              [(-30,-70),(-21,-57),(-28,-42),(-21,-33)]]):
         points = [(x,0,z) for x,z in path]
         q = add(p,polar(10,2.34 if not i else 1.23,9.35))
         line = [add(p,(0,7.4,0)),q,add(p,polar(17,2.34 if not i else 1.23,1))]
+        # Offset along the slope normal so the hot thread clears steep rock.
+        ground = []
+        h = SURFACE.height
         for a,b in zip(points,points[1:]):
-            for j in range(0 if a==points[0] else 1,6):
-                x,_,z = lerp(a,b,j/5)
-                line.append(add(seat(m,x,z),(0,.51,0)))
+            for j in range(0 if a==points[0] else 1,8):
+                x,_,z = lerp(a,b,j/7)
+                normal = unit((h(x-2,z)-h(x+2,z),4,h(x,z-2)-h(x,z+2)))
+                ground.append(seat(m,x,z))
+                line.append(add(ground[-1],mul(normal,.85)))
         # Build a fissure skirt down to the actual ground, with a hot inner thread.
-        for a,b in zip(line[3:],line[4:]):
-            u,v = [seat(m,x,z) for x,_,z in (a,b)]
-            m.quad(u,v,b,a,"B33F1A","light",X)
-        widths = [(.78 if i else 1.58)*(1-.7*j/len(line)) for j in range(len(line))]
-        pipe(m,line,widths,"F2691B","light",5)
-        pipe(m,[add(q,(0,r*.82,0)) for q,r in zip(line,widths)],[r*.4 for r in widths],"FFB83C","light",4)
+        for u,v,a,b in zip(ground,ground[1:],line[3:],line[4:]):
+            m.quad(u,v,b,a,"B32907","molten",X)
+        widths = [(1.37 if i else 2.04)*(1-.58*j/len(line)) for j in range(len(line))]
+        pipe(m,line,widths,"ED3610","molten",5)
+        hot = [add(q,(0,.88*r,0)) for q,r in zip(line[:3],widths)]
+        hot.extend(add(q,mul(unit(sub(q,u)),r*.94)) for q,u,r in zip(line[3:],ground,widths[3:]))
+        pipe(m,hot,[r*.43 for r in widths],"FFE065","corona",4)
 
 
 # ---- Wildlife. Animals face -Z. Hoof pads, not the torso, define Y=0.
@@ -1151,10 +1193,25 @@ def fish(m):
 # ---- Weather and sky
 def cumulus(m,p,s,seed):
     rng = random.Random(seed)
-    for j,(x,y,z,r) in enumerate([(-.57,0,0,.42),(.5,.01,.01,.49),(-.1,.22,-.08,.57),
-                                  (.18,.32,0,.42),(-.2,-.03,.22,.46),(.29,.03,.27,.35)]):
-        ell(m,add(p,mul((x,y,z),s)),mul((r,r*(.55 if j<2 else .8),r*.74),s),
-            "BAC7D2","cloud",9,5,"FFFEF4",.135,rng.uniform(0,TAU))
+    # Flatten the blue shadow deck and stack round, ivory-lit turrets over it.
+    # Tint by height within each puff to keep the highlights on their crowns.
+    lobes = [(0,-.085,0,.88,.22,.46),(-.6,.012,0,.39,.27,.33),
+             (.54,.04,-.04,.45,.32,.38),(-.17,.21,-.11,.48,.47,.42),
+             (.22,.25,.045,.39,.37,.39),(-.29,.055,.22,.37,.29,.32),
+             (.23,.025,.31,.31,.22,.25),(.61,-.035,.18,.23,.17,.2),
+             (-.48,.12,-.22,.29,.27,.26)]
+    tones = ["809CCA","A7BFDB","D2E2F1","ECF0F8","FFF6E5","FFEECB","FFF8E6"]
+    for j,(x,y,z,rx,ry,rz) in enumerate(lobes):
+        n = 12 if j in (0,3,4) else 9
+        phase = rng.random()*TAU
+        rows,centres = [],[]
+        for k in range(7):
+            t = PI*k/6
+            q = add(p,mul((x,y-ry*cos(t),z),s))
+            centres.append(q)
+            rows.append([add(q,mul((rx*cos(a),0,rz*sin(a)),s*sin(t))) for a in around(n,phase)]
+                        if 0<k<6 else [q])
+        skin(m,rows,centres,tones,"cloud")
 
 
 def clouds(m):
@@ -1166,27 +1223,29 @@ def clouds(m):
 
 
 def rainbow(m):
-    palette = ["F0A6A2","F4ABA2","FFD497","F9F2B0","A2D9AB","95C9DE","ABB0E4","CDA7DE","DDC1F4"]
+    palette = ["FF1A47","FF5500","FF9900","FFE600","00E676","00C2FF","4E6BFF","8A42FF","A038FF"]
     g = m.group()
     for j in range(44):
         def arc(k,l):
             a = PI*k/44
-            r = 255-4*l
-            return (r*cos(a),r*sin(a),2.5*sin(PI*l/8))
+            r = 266-5.2*l
+            return (r*cos(a),r*sin(a),2.8*sin(PI*l/8))
         def color(k,l):
-            return alpha(palette[l],min(1,sin(PI*k/44)*4)*(.05 if l in (0,8) else .93))
+            return alpha(palette[l], 1.0)
         for i in range(8):
             cells = [(j,i),(j+1,i),(j+1,i+1),(j,i+1)]
-            m.quad(*(arc(*q) for q in cells),[color(*q) for q in cells],"mist",Z,g,
+            m.quad(*(arc(*q) for q in cells),[color(*q) for q in cells],"rainbow",Z,g,
                    [(a/7,b/8) for a,b in cells])
 
 
 def sun(m):
-    ell(m,O,(30,30,30),"FFAB4E","light",18,10,"FFF5C5")
+    ell(m,O,(30,30,30),"FF7511","corona",22,12,"FFF7C2")
     ring(m,O,34,1.06,GOLD,36,PI/2,sides=4)
+    ring(m,O,31.2,.78,"FFBB32",36,PI/2,sides=4,mat="light")
     for i,a in enumerate(around(24)):
         axis = (cos(a),sin(a),0)
-        rod(m,mul(axis,34),mul(axis,43 if i%3==0 else 38),1.19,GOLD,"brass",0,4)
+        rod(m,mul(axis,34),mul(axis,43 if i%3==0 else 38),2.12 if i%3==0 else 1.32,
+            "FF9416" if i%3==0 else GOLD,"corona" if i%3==0 else "brass",0,5)
 
 
 def moon(m):
@@ -1197,8 +1256,10 @@ def moon(m):
         centres.append(p)
         rows.append([add(p,(12*cos(a)*cos(b),0,8.6*cos(a)*sin(b))) for b in around(12)]
                     if 0<j<30 else [p])
-        colors.append(mix("B6BDCA","F8F0D9",j/30))
-    skin(m,rows,centres,colors,"granite")
+        colors.append(mix("799BE6","FFF7DA",j/30))
+    skin(m,rows,centres,colors,"opal")
+    rim = [add(p,(11.6*sin(PI*j/30),0,0)) for j,p in enumerate(centres)]
+    pipe(m,rim,[1.22*sin(PI*j/30) if 0<j<30 else 0 for j in range(31)],GOLD,"brass",4)
     for x,y,r in [(7,15,2.8),(19,-5,1.9),(8,-21,1.2)]:
         ell(m,(x,y,0),(r,r,r),IVORY,"light",6,3)
     m.centre(43)
@@ -1241,20 +1302,23 @@ def stars(m):
 # ---- Hand specimens. All receive the same final AABB centring and uniform
 # scale, so the support sphere stays at 42 mm for every recipe alias.
 def droplet(m):
-    lathe(m,O,[(-33,0,"247782"),(-31,10,"287C92"),(-25,19,"339AB6"),(-16,24,"48B5C6"),
-               (-6,25,"86D6DE"),(4,22,"74C2D1"),(13,16,"61B9D3",1),
-               (24,9,"84DBE4",3),(35,3,"B7E9F2",6),(44,0,"D8F7FC",8)],"gem",24)
+    lathe(m,O,[(-33,0,"062A95"),(-31,10,"0056BE"),(-25,19,"008CE0"),(-16,24,"04B9EF"),
+               (-6,25,"34DDFB"),(4,22,"0FD2EE"),(13,16,"09B7F4",1),
+               (24,9,"64F6FF",3),(35,3,"B7E9F2",6),(44,0,"D8F7FC",8)],"gem",28)
+    lathe(m,O,[(-26,0,"0741BD"),(-20,9,"008CEF"),(-10,13,"21E6FD"),
+               (1,10,"87FFFD"),(19,0,"F1FFFF",2)],"light",12)
     for p,r in [((-22,15,-2),4.6),((24,6,7),3.3),((-15,26,-1),2.2)]:
-        ell(m,p,(r,.99*r,r),"95D6DA","gem",8,5)
+        ell(m,p,(r,.99*r,r),"51F5FF","opal",8,5)
 
 
 def earth(m):
-    ell(m,(0,-5,0),(32,23,28),"8C7359","granite",15,8,"B69876",.235)
+    ell(m,(0,-5,0),(32,23,28),"82472E","granite",18,10,"EBA25E",.18)
+    ell(m,(0,12,0),(22,7.6,20),"227444","leaf",12,5,"99DA42",.12)
     for i,a in enumerate(around(8)):
         q = polar(20,a,6+4*sin(a*2))
-        ell(m,q,(13,8,11),["607135","556B37","889044"][i%3],"leaf",7,4,rough=.19,ang=a)
+        ell(m,q,(13,8,11),["428528","218449","95BD30"][i%3],"leaf",7,4,rough=.19,ang=a)
     for i,a in enumerate(around(4)):
-        blade(m,(0,12,0),polar(14,a,27+i*3),6,Y,"455F31","91A457",count=6)
+        blade(m,(0,12,0),polar(14,a,27+i*3),6,Y,"12723A","C1F452",count=8)
 
 
 def wind(m):
@@ -1264,11 +1328,12 @@ def wind(m):
             t = i/21
             a = 2.64*PI*t+j*TAU/5
             path.append(add(polar(8+22*t**1.65,a,60*t-30),(5*sin(5*t),0,0)))
-            rad.append((1.95 if j%2==0 else .79)*sin(PI*t)**.6 if i and i<21 else 0)
-        pipe(m,path,rad,[mix("6B9CA8","F0F6F0",i/21) for i in range(22)],"gem",4)
+            rad.append((2.47 if j%2==0 else 1.15)*sin(PI*t)**.6 if i and i<21 else 0)
+        pipe(m,path,rad,[mix("009BBD","D9FFF7",i/21) for i in range(22)],
+             "opal" if j%2==0 else "light",5)
     for j,a in enumerate(around(3)):
         p = polar(22,a,8*j-3)
-        blade(m,p,add(p,polar(14,a+PI/2,9)),3.6,Y,"718B52","B4C27C")
+        blade(m,p,add(p,polar(14,a+PI/2,9)),3.6,Y,"168952","ABEC55")
 
 
 def lightning(m):
@@ -1277,8 +1342,8 @@ def lightning(m):
                 [(-1,4,1),(9,-3,0),(8,-9,0),(21,-20,4)],[(-11,-17,4),(-22,-19,7),(-27,-31,8)]]
     for i,path in enumerate(branches):
         for j,(a,b) in enumerate(zip(path,path[1:])):
-            r = (2.47 if not i else 1.07)*(1-j/len(path))
-            rod(m,a,b,r,"C2DCFF","light",0 if j==len(path)-2 else r*.91,6)
+            r = (3.15 if not i else 1.46)*(1-j/len(path))
+            rod(m,a,b,r,"FFF375" if not i else "35BEFF","corona" if not i else "light",0 if j==len(path)-2 else r*.91,6)
     for i in range(4):
         p = (-16+i*10,11,-7)
         rod(m,p,add(p,(1,-10,1)),.75,"A1CAD4","gem",.18,4)
@@ -1286,28 +1351,30 @@ def lightning(m):
 
 def seed_island(m):
     lathe(m,O,[(-26,0,"423E37"),(-21,14,"625044"),(-13,25,"86786A"),(-9,29,"B59B77"),
-               (-6,27,"D4B584"),(-4,24,"72914C"),(-3,0,"536B3E")],"soil",16)
-    lathe(m,(-7,-3,-5),[(0,15,"788448"),(8,12,"737765"),(18,7,"938C82",2),
-                         (24,3.5,"E2E1CE",1),(29,0,"F4EEE3",3)],"granite",10)
+               (-6,27,"D4B584"),(-4,24,"69B72C"),(-3,0,"23844A")],"soil",16)
+    lathe(m,(-7,-3,-5),[(0,15,"449541"),(8,12,"737765"),(18,7,"938C82",2),
+                         (24,3.5,"E3ECFF",1),(29,0,"FFFFFB",3)],"granite",14,False)
     tree(m,(9,-3,5),26,75,True,False)
     tree(m,(-14,-3,9),17,11,False,False)
     pipe(m,[(-5,6,5),(-2,-2,11),(-5,-2,21),(-4,-4,28),(-5,-13,29)],
-         [1.6,2.1,2.2,2,1.1],"7CC3CC","sea",6)
+         [1.6,2.1,2.2,2,1.1],"0FCEFE","sea",8)
+    for a in around(5):
+        ell(m,add((-5,-13,29),polar(1.9,a)),(1.6,1.4,1.5),"AFFAFF","cloud",5,3)
 
 
 def plant(m):
     path = [(0,-32,0),(-3,-17,1),(2,3,0),(0,21,1),(5,33,0)]
-    pipe(m,path,[2.6,2.14,1.84,1.1,.4],"587637","leaf",7)
+    pipe(m,path,[2.6,2.14,1.84,1.1,.4],"328436","leaf",8)
     for i in range(8):
         a = i*2.4
         root = lerp(path[i//2],path[i//2+1],.5*(i%2))
         tip = add(root,polar(30-i*2,a,11+i*.45))
         w = 9-i*.47
-        blade(m,root,tip,w,Y,"3B6638","ABC46D","leaf",.75,9)
+        blade(m,root,tip,w,Y,"087235","9CEF56","leaf",.75,9)
         vein = [add(lerp(root,tip,j/5),mul(unit(sub(Y,mul(unit(sub(tip,root)),dot(unit(sub(tip,root)),Y)))),
                                               w*1.02*sin(PI*j/5))) for j in range(6)]
-        pipe(m,vein,[.53,.45,.36,.25,.16,0],"ABC36C","leaf",4,False)
-    ell(m,path[-1],(4,7,4),"859741","leaf",8,5,"C6CF78")
+        pipe(m,vein,[.53,.45,.36,.25,.16,0],"D9FC80","leaf",4,False)
+    ell(m,path[-1],(4,7,4),"E14645","opal",10,6,"FFD767")
 
 
 def life(m):
@@ -1315,42 +1382,47 @@ def life(m):
     rails = []
     for sign in (-1,1):
         path = [polar(13*sign,2.9*PI*i/26,64*i/26-32) for i in range(27)]
-        pipe(m,path,[2.18]*27,"73ABA3" if sign==1 else "CD9859","gem" if sign==1 else "brass",6)
+        pipe(m,path,[2.18]*27,"0AE9D2" if sign==1 else GOLD,"gem" if sign==1 else "brass",6)
         rails.append(path)
     for j in range(1,26,2):
         a,b = rails[0][j],rails[1][j]
-        rod(m,a,b,.86,"DBC890" if j%4==1 else "95C3BD","coat",n=5,caps=False)
-    ell(m,O,(8,11,8),"498668","glass",10,6)
+        rod(m,a,b,.86,"FFE695" if j%4==1 else "4AFDF4","light",n=5,caps=False)
+    ell(m,O,(8,11,8),"00B064","gem",12,7,"9CFF8B")
+    ell(m,O,(4.5,7.5,4.5),"19EC60","light",8,5,"FFFFAC")
 
 
 def hourglass(m):
     lathe(m,O,[(-30,14,"C6EBEF"),(-27,16,"B6D8DD"),(-22,16,"CDDAD3"),
                (-13,11,"D2EAE6"),(-5,3.5,"DEF5EF"),(-1,1.65,"ABD3D5"),(1,1.65,"ABD3D5"),
                (5,3.5,"DEF5EF"),(13,11,"D2EAE6"),(22,16,"CDDAD3"),(27,16,"B6D8DD"),
-               (30,14,"C6EBEF")],"glass",16)
+               (30,14,"C6EBEF")],"glass",20)
     for s in (-1,1):
         y = 32*s
         lathe(m,(0,y,0),[(-2,20,BRONZE),(-1,22,GOLD),(1,22,BRONZE),(2,20,GOLD)],
               "brass",16,False)
+        # Inlaid hour marks are readable when viewed from above.
+        for i,a in enumerate(around(12)):
+            block(m,polar(15,a,34.1*s),(5 if i%3==0 else 2.7,.28,1.2),DARK,"brass",a)
     for a in around(3,.25):
         q = polar(19.4,a)
-        lathe(m,q,[(-30,2.3,BRONZE),(-24,1.32,GOLD),(24,1.32,GOLD),(30,2.3,BRONZE)],"brass",7,False)
-    lathe(m,O,[(-30,12,"B08544"),(-25,14.7,"D9AE67"),(-23,14.2,"F4CB80"),(-15,0,"ECC681")],"soil",14)
-    lathe(m,O,[(1,.7,"B4884A"),(13,9.4,"D9A55E"),(19,13.1,"E3B871")],"soil",14)
-    rod(m,(0,-16,0),(0,3,0),.51,"EDC17B","soil",n=5)
+        lathe(m,q,[(-30,2.3,BRONZE),(-24,1.32,GOLD),(-3,1.3,GOLD),(0,2.3,"B6FFFF"),
+                   (3,1.3,GOLD),(24,1.32,GOLD),(30,2.3,BRONZE)],"brass",7,False)
+    lathe(m,O,[(-30,12,"BA5C17"),(-25,14.7,"F5A625"),(-23,14.2,"FFCD44"),(-15,0,"FFE685")],"soil",14)
+    lathe(m,O,[(1,.7,"B4884A"),(13,9.4,"FFB119"),(19,13.1,"FFDB52")],"soil",14)
+    rod(m,(0,-16,0),(0,3,0),.68,"FFDB54","light",n=5)
 
 
 def amethyst(m):
     ell(m,(0,-23,0),(27,9,24),"635B56","granite",12,6,"968588",.26)
-    quartz(m,(0,-22,0),11,60,1.8,"9468BA")
+    quartz(m,(0,-22,0),11,60,1.8,"9831F9")
     for i,a in enumerate(around(7)):
-        quartz(m,polar(16,a,-22),8-i*.37,38+10*cos(4*a),a,"9369B3" if i%2 else "A98CC8")
+        quartz(m,polar(16,a,-22),8-i*.37,38+10*cos(4*a),a,"7521EA" if i%2 else "D166FF")
 
 
 def hamlet(m):
-    lathe(m,O,[(-20,0,"574735"),(-15,22,"766655"),(-11,31,"968873"),(-7,30,"768541")],"soil",14)
-    cottage(m,(-7,-7,5),1.46,"A55341",.14)
-    cottage(m,(12,-7,-10),.89,"68645C",-.49)
+    lathe(m,O,[(-20,0,"574735"),(-15,22,"766655"),(-11,31,"968873"),(-7,30,"69A730")],"soil",14)
+    cottage(m,(-7,-7,5),1.46,"EB5924",.14)
+    cottage(m,(12,-7,-10),.89,"32556F",-.49)
     tree(m,(18,-7,6),26,41,False,False)
 
 
@@ -1363,11 +1435,14 @@ def polaris(m):
         pts = [add(mul(u,5),mul(b,3.35)) for b in (v,Z,mul(v,-1),mul(Z,-1))]
         for left,right in edges(pts):
             m.tri(left,right,q,GOLD if j%2==0 else BRONZE,"brass",sub(left,mul(u,5)))
-    ell(m,O,(9,9,9),LIGHT,"light",12,7,IVORY)
+    ell(m,O,(9,9,9),"FF9033","corona",14,8,IVORY)
+    for a in around(4,PI/4):
+        ell(m,(25*cos(a),25*sin(a),0),(3,3,3),"4BD9FF","opal",7,4,"F4FFFF")
 
 
 def cosmos(m):
-    ell(m,O,(14,14,14),"253956","gem",14,8,"68919B")
+    ell(m,O,(14,14,14),"240986","gem",16,9,"8B45EF")
+    ell(m,O,(9,9,9),"4510F4","light",10,6,"62F3FF")
     for i,(tilt,bank) in enumerate(((.13,.39),(.96,-.44),(-.58,-1.12))):
         track = ring(m,O,23+5*i,1.26,GOLD if i!=1 else COPPER,24,tilt,bank,4)
         for j in range(2):
@@ -1376,53 +1451,90 @@ def cosmos(m):
                 "light" if not j else "brass",6,4)
 
 
+def filigree(m,hue,tilt,bank,petals):
+    """A gilded great circle and a scalloped wire meet at gem-set knots."""
+    n = petals*6
+    track = ring(m,O,32,1.32,GOLD,n,tilt,bank,4)
+    pole = unit(cross(track[1],track[0]))
+    path,rows,colors = [],[],[]
+    for j,q in enumerate(track):
+        t = TAU*j/n
+        bow = .39*sin(petals*t/2)
+        radial = add(mul(unit(q),cos(bow)),mul(pole,sin(bow)))
+        centre = mul(radial,32)
+        path.append(centre)
+        meridian = sub(mul(pole,cos(bow)),mul(unit(q),sin(bow)))
+        rows.append(circle(centre,.92,4,0,radial,meridian))
+        colors.append(mix("FFE69F",hue,.45+.4*cos(petals*t)))
+    skin(m,rows,path,colors,"brass",closed=True)
+    for q in track[::6]:
+        axis = unit(q)
+        u,v = frame(axis)
+        girdle = circle(mul(axis,33.1),2.95,4,PI/4,u,v)
+        for a,b in edges(girdle):
+            m.tri(a,b,mul(axis,29.6),GOLD,"brass",mul(axis,-1))
+            m.tri(a,b,mul(axis,35.5),[hue,hue,IVORY],"light",axis)
+
+
 def liquid(m):
-    ell(m,O,(31,31,31),"61B1BF","glass",18,10,"B8DFDE")
-    lathe(m,O,[(-29,0,"144C65"),(-26,12,"1D7383"),(-16,24,"268F9C"),(-4,29,"4BB1BA"),
-               (1,29,"78CCD0"),(2,0,"AADFE0")],"sea",16)
-    for p,r in [((-9,7,10),4.3),((6,12,2),6.4),((14,19,0),2.75),((-13,15,-8),3)]:
-        ell(m,p,(r,r,r),"A9D9DE","gem",7,4)
+    filigree(m,"37FFFE",.18,-.21,6)
+    ell(m,O,(31,31,31),"0076E8","glass",18,10,"67FFEE")
+    lathe(m,O,[(-29,0,"06227A"),(-26,12,"003DB6"),(-16,24,"007ED8"),(-4,29,"00BECF"),
+               (1,29,"2CE5ED"),(2,0,"B3FFF5")],"sea",16)
+    lathe(m,O,[(1,0,"006BD1"),(5,7,"009FFF"),(11,8,"0BEFFF"),(16,5,"83FFFF"),
+               (24,0,"F1FFFF",3)],"light",10)
+    for p,r in [((-12,7,10),4.3),((15,9,2),5.1),((14,19,0),2.75),((-13,15,-8),3)]:
+        ell(m,p,(r,r,r),"6AEFFF","gem",7,4)
 
 
 def stone(m):
-    ell(m,O,(30,28,27),"605B56","granite",18,9,"AAA395",.17)
-    for i,a in enumerate(around(6)):
-        ell(m,polar(22,a,9+4*sin(3*a+.4)),(10,10,8),"757960" if i%2 else "857A70",
-            "soil",7,4,rough=.29,ang=a)
-    for i,a in enumerate(around(4)):
-        quartz(m,polar(10,a,19),5,12+6*sin(a),a,"ACC5BA")
+    filigree(m,"FFAC24",.32,.17,4)
+    # Broken basalt geode with an exposed honey-coloured crystal heart.
+    lathe(m,O,[(-30,0,"332846"),(-25,16,"50435A"),(-16,25,"794747"),
+               (-9,29,"C47739"),(-6,29,"472F47"),(4,29,"44334F"),
+               (12,25,"905233"),(14,20,"FFC15A")],"granite",14,False,False)
+    ell(m,(0,12,0),(15,16,15),"FF6206","light",10,6,"FFE78A")
+    for i,a in enumerate(around(9)):
+        quartz(m,polar(18,a,9),6.7,10+6*(.5+.5*sin(4*a)),a,"FF902C" if i%2 else "FFCD59")
 
 
 def ember(m):
-    ell(m,O,(30,30,30),"A05331","glass",16,9,"F8BB78")
+    filigree(m,"FF5426",1.14,.32,6)
+    ell(m,O,(31,31,31),"C61730","glass",16,9,"FF8128")
     flames(m,(0,-23,0),.77,7)
     for i,a in enumerate(around(7)):
-        ell(m,polar(16,a,-14),(7,5,6),"554339","granite",5,3,rough=.2)
+        ell(m,polar(16,a,-14),(7,5,6),"511529","granite",5,3,"FF5024",.2)
 
 
 def mist(m):
-    ell(m,O,(31,31,31),"AAC5CF","glass",14,8,"DFE6E6")
-    cumulus(m,(0,1,0),25,9)
+    filigree(m,"C085FF",-.41,.48,4)
+    ell(m,O,(31,31,31),"6930C8","glass",18,10,"D180FF")
+    ell(m,O,(15,18,15),"5522D8","light",12,7,"F7B4FF")
     for j in range(2):
-        line = [polar(23,.27*i+PI*j,-17+i*1.85) for i in range(19)]
-        pipe(m,line,[2.2*sin(i*PI/18) if 0<i<18 else 0 for i in range(19)],"E8EACF","mist",4)
+        line = [polar(23,.37*i+PI*j,-18+i*2) for i in range(19)]
+        pipe(m,line,[4.3*sin(i*PI/18) if 0<i<18 else 0 for i in range(19)],
+             [mix("8857FF","FFF3FF",i/18) for i in range(19)],"mist",6)
 
 
 def bio(m):
-    ell(m,O,(31,31,31),"A4CDBB","glass",16,8,"E4E9CF")
-    lathe(m,O,[(-29,0,"695845"),(-23,17,"827660"),(-13,25,"7F9555"),(-11,0,"7E954C")],"soil",14)
+    filigree(m,"91FF41",.21,.59,6)
+    ell(m,O,(31,31,31),"008351","glass",16,8,"6AFD95")
+    lathe(m,O,[(-29,0,"124734"),(-23,17,"12734C"),(-13,25,"67B327"),(-11,0,"A4ED3C")],"soil",14)
     tree(m,(0,-11,0),35,57,True,False)
+    ell(m,(0,-3,0),(8,9,8),"48E428","light",10,5,"DEFF65")
     for a in around(6):
-        blade(m,polar(9,a,-12),polar(22,a,1),5,Y,"426739","9BA958")
+        blade(m,polar(9,a,-12),polar(22,a,1),5,Y,"078441","ACF638")
 
 
 def metal(m):
-    ell(m,O,(21,21,21),"434B4E","granite",14,8)
+    filigree(m,"73CDFF",PI/2,0,4)
+    ell(m,O,(18,18,18),"0738CF","light",14,8,"8AECFF")
     for a in (0,PI/2):
-        ring(m,O,25,2.2,GOLD,24,a,sides=5)
+        ring(m,O,25,2.2,"98CFFF" if a else GOLD,24,0,a,sides=5)
     for i,a in enumerate(around(16)):
         block(m,polar(27,a),(6,6,5),GOLD if i%2 else BRONZE,"brass",a)
-    lathe(m,O,[(-26,4,BRONZE),(-22,6,GOLD),(22,6,BRONZE),(26,4,GOLD)],"brass",10,False)
+    lathe(m,O,[(-26,4,BRONZE),(-22,6,GOLD),(-17,9,"BDD8F5"),(17,9,"BDD8F5"),
+               (22,6,BRONZE),(26,4,GOLD)],"brass",10,False)
 
 
 SCENES = {
@@ -1479,11 +1591,13 @@ def material(name, texture_index):
     if texture_index is not None:
         pbr["baseColorTexture"] = dict(index=texture_index,texCoord=0)
     result = dict(name=name,pbrMetallicRoughness=pbr)
+    if name in EMISSION:
+        result["emissiveFactor"] = list(EMISSION[name])
     if name in LIGHTS:
         result["extensions"] = {UNLIT:{}}
     if opacity < 1 or name in ("beam","stellar"):
         result["alphaMode"] = "BLEND"
-    if name in ("stellar","beam","mist","coat","scales","leaf","glass","sea","soil"):
+    if name in ("stellar","beam","mist","rainbow","coat","scales","leaf","glass","sea","soil"):
         result["doubleSided"] = True
     return result
 
@@ -1540,7 +1654,7 @@ def encode(key, m, parts):
             +data+struct.pack("<I4s",len(blob),b"BIN\0")+blob)
 
 
-def verify_png(data):
+def verify_png(data,name):
     check(data[:8]==b"\x89PNG\r\n\x1a\n","bad PNG signature")
     offset = 8
     payload = bytearray()
@@ -1554,7 +1668,8 @@ def verify_png(data):
         check(crc==zlib.crc32(tag+chunk),"PNG CRC mismatch")
         if tag==b"IHDR":
             w,h,bits,mode,comp,filt,interlace = struct.unpack(">IIBBBBB",chunk)
-            check((w,h,bits)==(128,128,8) and mode in (2,6) and not(comp or filt or interlace),"bad IHDR")
+            side = 256 if name in FINE_TILES else 128
+            check((w,h,bits)==(side,side,8) and mode in (2,6) and not(comp or filt or interlace),"bad IHDR")
         elif tag==b"IDAT":
             payload.extend(chunk)
         elif tag==b"IEND":
@@ -1594,7 +1709,7 @@ def read_glb(raw):
         check(0<=i<len(blocks) and i not in used and image["mimeType"]=="image/png"
               and "uri" not in image and "target" not in doc["bufferViews"][i]
               and doc["textures"][j]==dict(source=j,sampler=0),"image binding")
-        verify_png(blocks[i])
+        verify_png(blocks[i],image["name"])
         check(blocks[i]==texture(image["name"]),"unexpected tile payload")
         used.add(i)
     arrays = []
@@ -1637,6 +1752,10 @@ def verify_glb(raw,key,m,parts,surface):
             tiles.add(ti)
             texture_tris += len(groups)
         check(mat==material(name,ti) and prim["mode"]==4 and prim["material"]==k,"PBR factors")
+        pbr = mat["pbrMetallicRoughness"]
+        check("normalTexture" not in mat and all(0<=v<=1 for v in
+              [*pbr["baseColorFactor"],pbr["metallicFactor"],pbr["roughnessFactor"],
+               *mat.get("emissiveFactor",[])]),"unsupported normal map or invalid PBR factor")
         check(set(attrs)==(set(ATTRIBUTES) if tile else set(ATTRIBUTES)-{"TEXCOORD_0"}),"UV binding")
         for label,i in [*attrs.items(),("indices",ia)]:
             check(0<=i<len(arrays) and i not in used and doc["accessors"][i]["type"]==
@@ -1730,16 +1849,19 @@ def generate(out):
         print(f'{key:23s}  {row["triCount"]:5,d} tris  {len(raw)/1024:7.1f} KiB'
               f'  {row["textureCount"]} PNG  {row["contactCount"]:3d} contacts')
     check(len(models)==42 and groups.keys()<=models.keys(),"asset coverage")
+    check(all(path.name in files for path in out.glob("*.glb")),"unexpected GLB in output directory")
     summary = {field:sum(r[field] for r in models.values()) for field in
                ("triCount","pbrTris","unlitTris","smoothTris","creasedTris","texturedTris",
                 "vertices","textureCount","contactCount","fileBytes")}
-    summary.update(modelCount=len(models),modelKeyCount=len(groups),elementCount=sum(map(len,groups.values())),
+    summary.update(uniqueTextureCount=len({PBR[name][2] for row in models.values()
+                                            for name in row["materialTris"] if PBR[name][2]}),
+                   modelCount=len(models),modelKeyCount=len(groups),elementCount=sum(map(len,groups.values())),
                    maxContactError=max(r["maxContactError"] for r in models.values()))
     manifest = dict(schemaVersion=1,units="m",summary=summary,models=models,
                     modelKeys={k:[e["id"] for e in v] for k,v in groups.items()})
     files["manifest.json"] = (json.dumps(manifest,indent=2,allow_nan=False)+"\n").encode("utf-8")
     size = sum(map(len,files.values()))
-    check(52000<=summary["triCount"]<=68000 and size<9*1024**2,"triangle or file budget exceeded")
+    check(52000<=summary["triCount"]<=78000 and size<8.8*1024**2,"triangle or file budget exceeded")
     # Validate the complete set before replacing anything. Never clear the directory.
     out.mkdir(parents=True,exist_ok=True)
     for filename,raw in files.items():

@@ -146,6 +146,7 @@ private class CrystalMotion(
 private class OrbBody(val orb: OrbInstance, val node: Node, val slot: Vector3) {
     val motion = CrystalMotion(node, slot, orb.slotIndex * 1.7f)
     var load: Job? = null
+    var flame: LivingFlameRig? = null
     var returning: Array<Vector3>? = null
     var age = 0f
 
@@ -171,6 +172,7 @@ private class Scaling : InputOwner {
 }
 private class Dragging(val body: OrbBody) : InputOwner {
     var partner: OrbBody? = null
+    var strong = false
     var world = false
 }
 
@@ -210,6 +212,7 @@ internal class GenesisSceneController(
     private val roomWeather: RoomWeatherEffects
     private val emitters = mutableMapOf<Long, String>()
     private val sculptures = ArrayList<CrystalMotion>(BASE_IDS.size)
+    private var emitterFlame: LivingFlameRig? = null
     private val permanentOwners = ArrayList<Entity>()
     private var dockNode: Node? = null
     private var finalePanel: Node? = null
@@ -247,7 +250,7 @@ internal class GenesisSceneController(
             world = MicroWorld(root, desk.entity, resources)
             effectsLayer = desk.entity.child("synthesis_layer")
             effects = SynthesisEffects(effectsLayer.entity, resources)
-            lightningStrike = LightningStrikeEffect(desk.entity)
+            lightningStrike = LightningStrikeEffect(root, desk.entity)
             roomWeather = try {
                 RoomWeatherEffects(root, desk.entity)
             } catch (failure: Throwable) {
@@ -280,7 +283,15 @@ internal class GenesisSceneController(
             val def = store.catalog.elements.getValue(id)
             resources.hitTarget(emitter, 0.048f, "${def.nameZh}发射座")
             emitters[emitter.entity.id] = id
-            visual(emitter, def)
+            if (id == "fire") {
+                // Fire uses the AAA fluid-simulated 3D LivingFlameRig directly above the emitter pedestal.
+                emitterFlame = LivingFlameRig(
+                    emitter.entity, "emitter_living_flame", resources.flameResources(),
+                    Vector3(0f, -0.042f, 0f), scale = 0.082f, seed = 0.15f,
+                )
+            } else {
+                visual(emitter, def)
+            }
             clickable(emitter, "取出${def.nameZh}", permanent = true)
         }
         unsubscribe = store.observeOnMain(::sync)
@@ -326,7 +337,21 @@ internal class GenesisSceneController(
         val body = OrbBody(orb, node, slot)
         bodies[orb.slotIndex] = body
         resources.hitTarget(node, 0.046f, "${def.nameZh}，第${orb.slotIndex + 1}槽")
-        body.load = visual(node, def)
+        if (orb.elementId == "fire") {
+            body.flame = LivingFlameRig(
+                node.entity, "orb_living_flame_${orb.slotIndex}", resources.flameResources(),
+                Vector3(0f, -0.042f, 0f), scale = 0.080f, seed = orb.slotIndex * 0.73f + 0.4f,
+            )
+        } else {
+            body.load = visual(node, def)
+            body.flame = when (orb.elementId) {
+                "lava", "campfire", "volcano" -> LivingFlameRig(
+                    node.entity, "orb_living_flame_${orb.slotIndex}", resources.flameResources(),
+                    Vector3(0f, 0.008f, 0f), scale = 0.046f, seed = orb.slotIndex * 0.91f + 0.8f,
+                )
+                else -> null
+            }
+        }
         node.entity.components[AccessibilityComponent::class.java]?.value =
             if (store.snapshot.isDemoSession) "演示中" else "可选取"
         clickable(node, "选择或合成${def.nameZh}")
@@ -335,6 +360,8 @@ internal class GenesisSceneController(
 
     private fun remove(body: OrbBody) {
         body.load?.cancel()
+        body.flame?.destroy()
+        body.flame = null
         content.clearAccessibilityActions(body.node.entity)
         body.node.entity.destroy()
         bodies[body.orb.slotIndex] = null
@@ -348,14 +375,13 @@ internal class GenesisSceneController(
         val strikePoint = midpoint(a, b)
         val vfx = SynthesisVfx.forElement(event.result.elementId)
         val first = event.record.isFirstDiscovery
-        effects.combine(strikePoint, first, vfx.tier)
+        val def = store.catalog.elements.getValue(event.result.elementId)
+        val primaryRgb = def.primaryColor.removePrefix("#").toInt(16)
+        val accentRgb = def.accentColor.removePrefix("#").toInt(16)
+        effects.combine(strikePoint, first, vfx.tier, primaryRgb, accentRgb)
         vfx.weather?.let { roomWeather.trigger(it) }
-        if (vfx.strike) {
-            lightningStrike.trigger(strikePoint)
-            audio.playThunder()
-        } else {
-            audio.play(if (first) Cue.DISCOVER else Cue.COMBINE, strikePoint.x)
-        }
+        if (vfx.strike) lightningStrike.trigger(strikePoint)
+        audio.playSynthesis(event.result.elementId, first, strikePoint.x, strikePoint.z)
         return strikePoint
     }
 
@@ -557,6 +583,7 @@ internal class GenesisSceneController(
         val picked = hit(entity) ?: return
         picked.returning = null
         select(null)
+        audio.playGrab(picked.node.position.x)
         owner = Dragging(picked)
         ui.interaction = "抓住了${name(picked)} · 靠近另一颗球或世界核心"
     }
@@ -587,9 +614,15 @@ internal class GenesisSceneController(
             }
         }
         val samePartner = nearest != null && nearest === drag.partner
+        val strongLock = nearest != null && best < STRONG
+        val enteredStrong = strongLock && !drag.strong
         drag.partner = nearest
+        drag.strong = strongLock
         drag.world = nearest == null && distance(p, CORE) < INJECT
-        effects.preview(p, nearest?.node?.position, drag.world, best < STRONG)
+        effects.preview(p, nearest?.node?.position, drag.world, strongLock)
+        if (nearest != null && (!samePartner || enteredStrong)) {
+            audio.playMagnet(p.x, strong = strongLock)
+        }
         if (samePartner) return
         ui.interaction = when {
             nearest != null -> "松手合成 · ${name(drag.body)} + ${name(nearest)}"
@@ -726,10 +759,13 @@ internal class GenesisSceneController(
         val bright = time % 1.2f < 0.68f
         if (ui.targetBright != bright) ui.targetBright = bright
         for (i in sculptures.indices) sculptures[i].frame(dt, time, bodies[emitterSlots[i]] != null)
+        emitterFlame?.frame(time)
         val command = owner as? Commit
         val dragged = (owner as? Dragging)?.body
         for (body in bodies) {
-            if (body == null || body === dragged || body === command?.a || body === command?.b) continue
+            if (body == null) continue
+            body.flame?.frame(time)
+            if (body === dragged || body === command?.a || body === command?.b) continue
             if (body.returning != null) body.frame(dt)
             else body.motion.frame(dt, time, body === selection)
         }
@@ -759,6 +795,12 @@ internal class GenesisSceneController(
         scope.cancel()
         if (store.snapshot.isDemoSession) GenesisRuntime.demo.exit()
         owner = Idle
+        emitterFlame?.destroy()
+        emitterFlame = null
+        for (body in bodies) {
+            body?.flame?.destroy()
+            body?.flame = null
+        }
         dockNode = null
         finalePanel = null
         ui.selectedOrbInstanceId = null

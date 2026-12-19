@@ -2,22 +2,38 @@
   "schemaVersion": 1,
   "units": "m",
   "summary": {
-    "triCount": 34945,
-    "pbrTris": 23361,
-    "unlitTris": 11584,
-    "fileBytes": 3838416,
-    "contactCount": 723,
+    "triCount": 77036,
+    "pbrTris": 69136,
+    "unlitTris": 7900,
+    "smoothTris": 59063,
+    "creasedTris": 17973,
+    "texturedTris": 69458,
+    "vertices": 92217,
+    "textureCount": 102,
+    "contactCount": 1650,
+    "fileBytes": 7132780,
+    "uniqueTextureCount": 12,
     "modelCount": 42,
     "modelKeyCount": 22,
     "elementCount": 40,
-    "maxContactError": 1.1564431814936604e-08
+    "maxContactError": 2.3160413149814207e-08
   },
   "models": {
     "workbench_ring": {
       "file": "workbench_ring.glb",
-      "triCount": 2768,
-      "pbrTris": 2736,
-      "unlitTris": 32,
+      "triCount": 7448,
+      "pbrTris": 7064,
+      "unlitTris": 384,
+      "smoothTris": 5952,
+      "creasedTris": 1496,
+      "texturedTris": 7064,
+      "vertices": 9637,
+      "textureCount": 2,
+      "materialTris": {
+        "granite": 1880,
+        "brass": 5184,
+        "light": 384
+      },
       "aabbMin": [
         -0.33500000834465027,
         0.0,
@@ -28,15 +44,25 @@
         0.039000000804662704,
         0.33500000834465027
       ],
-      "fileBytes": 332660,
+      "fileBytes": 571664,
       "contactCount": 0,
       "maxContactError": 0.0
     },
     "world_ocean_disc": {
       "file": "world_ocean_disc.glb",
-      "triCount": 1938,
-      "pbrTris": 1530,
-      "unlitTris": 408,
+      "triCount": 5502,
+      "pbrTris": 5502,
+      "unlitTris": 0,
+      "smoothTris": 4896,
+      "creasedTris": 606,
+      "texturedTris": 5502,
+      "vertices": 4246,
+      "textureCount": 3,
+      "materialTris": {
+        "sea": 4896,
+        "granite": 94,
+        "cloud": 512
+      },
       "aabbMin": [
         -0.26499998569488525,
         0.0,
@@ -44,772 +70,1276 @@
       ],
       "aabbMax": [
         0.26499998569488525,
-        0.03200000151991844,
+        0.030309999361634254,
         0.26499998569488525
       ],
-      "fileBytes": 219536,
+      "fileBytes": 318156,
       "contactCount": 0,
       "maxContactError": 0.0
     },
     "world_island": {
       "file": "world_island.glb",
-      "triCount": 2720,
-      "pbrTris": 1736,
-      "unlitTris": 984,
+      "triCount": 9293,
+      "pbrTris": 9293,
+      "unlitTris": 0,
+      "smoothTris": 8476,
+      "creasedTris": 817,
+      "texturedTris": 9293,
+      "vertices": 9226,
+      "textureCount": 6,
+      "materialTris": {
+        "soil": 4882,
+        "granite": 3144,
+        "snow": 153,
+        "sea": 176,
+        "cloud": 534,
+        "wood": 404
+      },
       "aabbMin": [
-        -0.2150000035762787,
-        -0.0020000000949949026,
-        -0.2150000035762787
+        -0.22059424221515656,
+        -0.0019000000320374966,
+        -0.21299999952316284
       ],
       "aabbMax": [
-        0.2150000035762787,
+        0.22686126828193665,
         0.17499999701976776,
-        0.22490525245666504
+        0.22002027928829193
       ],
-      "fileBytes": 292628,
-      "contactCount": 25,
-      "maxContactError": 5.3280989967263714e-09
+      "fileBytes": 643240,
+      "contactCount": 595,
+      "maxContactError": 2.3160413149814207e-08,
+      "rainLandings": 22,
+      "maxRainError": 1.8419035114902727e-09
     },
     "world_clouds_rain": {
       "file": "world_clouds_rain.glb",
-      "triCount": 864,
-      "pbrTris": 864,
+      "triCount": 2844,
+      "pbrTris": 2844,
       "unlitTris": 0,
+      "smoothTris": 2796,
+      "creasedTris": 48,
+      "texturedTris": 2844,
+      "vertices": 2243,
+      "textureCount": 2,
+      "materialTris": {
+        "cloud": 2700,
+        "gem": 144
+      },
       "aabbMin": [
-        -0.18000000715255737,
-        -0.04946059733629227,
-        -0.06289498507976532
+        -0.17028000950813293,
+        -0.034020982682704926,
+        -0.05205407366156578
       ],
       "aabbMax": [
-        0.18000000715255737,
-        0.04946059733629227,
-        0.06289498507976532
+        0.17182007431983948,
+        0.061319999396800995,
+        0.029593482613563538
       ],
-      "fileBytes": 104748,
+      "fileBytes": 142168,
       "contactCount": 0,
       "maxContactError": 0.0
     },
     "world_forest": {
       "file": "world_forest.glb",
-      "triCount": 1924,
-      "pbrTris": 1924,
+      "triCount": 7537,
+      "pbrTris": 7537,
       "unlitTris": 0,
+      "smoothTris": 7072,
+      "creasedTris": 465,
+      "texturedTris": 7537,
+      "vertices": 7656,
+      "textureCount": 2,
+      "materialTris": {
+        "wood": 2225,
+        "leaf": 5312
+      },
       "aabbMin": [
-        -0.16446523368358612,
-        0.029184142127633095,
-        -0.1392485797405243
+        -0.16618433594703674,
+        0.027629567310214043,
+        -0.14230942726135254
       ],
       "aabbMax": [
-        0.15866611897945404,
-        0.12117219716310501,
-        0.1272539496421814
+        0.16604255139827728,
+        0.1187484860420227,
+        0.13508841395378113
       ],
-      "fileBytes": 231932,
-      "contactCount": 115,
-      "maxContactError": 1.1564431814936604e-08
+      "fileBytes": 470168,
+      "contactCount": 155,
+      "maxContactError": 7.950848479598704e-09
     },
     "world_creature_deer": {
       "file": "world_creature_deer.glb",
-      "triCount": 646,
-      "pbrTris": 534,
-      "unlitTris": 112,
+      "triCount": 1208,
+      "pbrTris": 1208,
+      "unlitTris": 0,
+      "smoothTris": 1151,
+      "creasedTris": 57,
+      "texturedTris": 1208,
+      "vertices": 1148,
+      "textureCount": 2,
+      "materialTris": {
+        "coat": 1094,
+        "gem": 114
+      },
       "aabbMin": [
-        -0.01692800037562847,
+        -0.01600000075995922,
         0.0,
-        -0.02800000086426735
+        -0.02991364523768425
       ],
       "aabbMax": [
-        0.01692800037562847,
+        0.01600000075995922,
         0.07199999690055847,
-        0.02800000086426735
+        0.026000000536441803
       ],
-      "fileBytes": 75160,
-      "contactCount": 0,
-      "maxContactError": 0.0
+      "fileBytes": 83064,
+      "contactCount": 48,
+      "maxContactError": 4.4703483970121027e-10
     },
     "world_bird": {
       "file": "world_bird.glb",
-      "triCount": 368,
-      "pbrTris": 296,
-      "unlitTris": 72,
+      "triCount": 714,
+      "pbrTris": 714,
+      "unlitTris": 0,
+      "smoothTris": 710,
+      "creasedTris": 4,
+      "texturedTris": 714,
+      "vertices": 641,
+      "textureCount": 2,
+      "materialTris": {
+        "coat": 674,
+        "gem": 40
+      },
       "aabbMin": [
-        -0.02800000086426735,
-        -0.0070500001311302185,
-        -0.016100000590085983
+        -0.028009947389364243,
+        -0.003700000001117587,
+        -0.016499999910593033
       ],
       "aabbMax": [
-        0.02800000086426735,
-        0.0070500001311302185,
-        0.016100000590085983
+        0.028009947389364243,
+        0.007936051115393639,
+        0.015799999237060547
       ],
-      "fileBytes": 43232,
+      "fileBytes": 55820,
       "contactCount": 0,
       "maxContactError": 0.0
     },
     "world_fish": {
       "file": "world_fish.glb",
-      "triCount": 332,
-      "pbrTris": 332,
+      "triCount": 546,
+      "pbrTris": 546,
       "unlitTris": 0,
+      "smoothTris": 532,
+      "creasedTris": 14,
+      "texturedTris": 546,
+      "vertices": 443,
+      "textureCount": 2,
+      "materialTris": {
+        "scales": 498,
+        "gem": 48
+      },
       "aabbMin": [
-        -0.012000000104308128,
-        -0.012054993771016598,
-        -0.02199999988079071
+        -0.012740794569253922,
+        -0.00835126731544733,
+        -0.019999999552965164
       ],
       "aabbMax": [
-        0.012000000104308128,
-        0.012054993771016598,
-        0.02199999988079071
+        0.012299124151468277,
+        0.0104838777333498,
+        0.024029560387134552
       ],
-      "fileBytes": 40888,
+      "fileBytes": 39080,
       "contactCount": 0,
       "maxContactError": 0.0
     },
     "world_village": {
       "file": "world_village.glb",
-      "triCount": 2293,
-      "pbrTris": 2137,
-      "unlitTris": 156,
+      "triCount": 3381,
+      "pbrTris": 3341,
+      "unlitTris": 40,
+      "smoothTris": 232,
+      "creasedTris": 3149,
+      "texturedTris": 2921,
+      "vertices": 7118,
+      "textureCount": 5,
+      "materialTris": {
+        "granite": 615,
+        "soil": 70,
+        "tile": 260,
+        "wood": 1592,
+        "window": 420,
+        "brass": 384,
+        "light": 40
+      },
       "aabbMin": [
-        0.011764729395508766,
+        0.01230546459555626,
         -0.003000000026077032,
-        0.03406456485390663
+        0.033541999757289886
       ],
       "aabbMax": [
-        0.11305778473615646,
-        0.08051256090402603,
-        0.2193993330001831
+        0.11269118636846542,
+        0.08049999922513962,
+        0.23853500187397003
       ],
-      "fileBytes": 271216,
-      "contactCount": 178,
-      "maxContactError": 4.049779990522584e-09
+      "fileBytes": 520172,
+      "contactCount": 233,
+      "maxContactError": 9.547562525302755e-09
     },
     "world_campfire": {
       "file": "world_campfire.glb",
-      "triCount": 476,
-      "pbrTris": 310,
-      "unlitTris": 166,
+      "triCount": 549,
+      "pbrTris": 469,
+      "unlitTris": 80,
+      "smoothTris": 380,
+      "creasedTris": 169,
+      "texturedTris": 423,
+      "vertices": 857,
+      "textureCount": 2,
+      "materialTris": {
+        "granite": 363,
+        "molten": 46,
+        "light": 80,
+        "wood": 60
+      },
       "aabbMin": [
-        -0.008999999612569809,
-        0.04021071270108223,
-        0.09700000286102295
+        -0.009087682701647282,
+        0.04215569794178009,
+        0.09682507812976837
       ],
       "aabbMax": [
-        0.01899999938905239,
-        0.07259835302829742,
+        0.019511889666318893,
+        0.05386640131473541,
         0.125
       ],
-      "fileBytes": 52796,
-      "contactCount": 21,
-      "maxContactError": 1.982560351998508e-09
+      "fileBytes": 129736,
+      "contactCount": 33,
+      "maxContactError": 1.6265296401418716e-09
     },
     "world_lighthouse": {
       "file": "world_lighthouse.glb",
-      "triCount": 712,
-      "pbrTris": 528,
-      "unlitTris": 184,
+      "triCount": 1619,
+      "pbrTris": 1583,
+      "unlitTris": 36,
+      "smoothTris": 1120,
+      "creasedTris": 499,
+      "texturedTris": 1491,
+      "vertices": 1921,
+      "textureCount": 4,
+      "materialTris": {
+        "granite": 93,
+        "soil": 768,
+        "brass": 606,
+        "light": 36,
+        "glass": 24,
+        "window": 92
+      },
       "aabbMin": [
         0.13500000536441803,
-        0.034388553351163864,
+        0.0556023009121418,
         0.0560000017285347
       ],
       "aabbMax": [
-        0.25548815727233887,
-        0.148499995470047,
-        0.14461800456047058
+        0.16500000655651093,
+        0.14650000631809235,
+        0.0860000029206276
       ],
-      "fileBytes": 80504,
-      "contactCount": 24,
-      "maxContactError": 1.1404724671593147e-08
+      "fileBytes": 198784,
+      "contactCount": 31,
+      "maxContactError": 1.570491042768296e-09
     },
     "world_city": {
       "file": "world_city.glb",
-      "triCount": 965,
-      "pbrTris": 689,
-      "unlitTris": 276,
+      "triCount": 1713,
+      "pbrTris": 1137,
+      "unlitTris": 576,
+      "smoothTris": 0,
+      "creasedTris": 1713,
+      "texturedTris": 1137,
+      "vertices": 3932,
+      "textureCount": 4,
+      "materialTris": {
+        "granite": 549,
+        "soil": 360,
+        "tile": 180,
+        "light": 576,
+        "brass": 48
+      },
       "aabbMin": [
         -0.1550000011920929,
-        0.04818372800946236,
-        -0.03325833007693291
+        0.048901453614234924,
+        -0.03508000075817108
       ],
       "aabbMax": [
         -0.08500000089406967,
-        0.12377490103244781,
-        0.022794228047132492
+        0.12330000102519989,
+        0.024000000208616257
       ],
-      "fileBytes": 107524,
-      "contactCount": 84,
-      "maxContactError": 2.382253665167422e-09
+      "fileBytes": 316016,
+      "contactCount": 147,
+      "maxContactError": 1.7662391826878121e-09
     },
     "world_volcano_lava": {
       "file": "world_volcano_lava.glb",
-      "triCount": 616,
-      "pbrTris": 272,
-      "unlitTris": 344,
+      "triCount": 1548,
+      "pbrTris": 1548,
+      "unlitTris": 0,
+      "smoothTris": 1276,
+      "creasedTris": 272,
+      "texturedTris": 254,
+      "vertices": 1562,
+      "textureCount": 1,
+      "materialTris": {
+        "granite": 254,
+        "molten": 776,
+        "corona": 518
+      },
       "aabbMin": [
-        -0.07288583368062973,
-        0.04944999888539314,
-        -0.10599999874830246
+        -0.074663445353508,
+        0.04817897453904152,
+        -0.10000000149011612
       ],
       "aabbMax": [
-        -0.012000000104308128,
-        0.2101999968290329,
-        0.00446400698274374
+        -0.017999999225139618,
+        0.1879083812236786,
+        0.0015071266097947955
       ],
-      "fileBytes": 63220,
-      "contactCount": 43,
-      "maxContactError": 1.0375888426228386e-08
+      "fileBytes": 123496,
+      "contactCount": 100,
+      "maxContactError": 1.3917951013908691e-08
     },
     "world_rainbow": {
       "file": "world_rainbow.glb",
-      "triCount": 896,
+      "triCount": 704,
       "pbrTris": 0,
-      "unlitTris": 896,
+      "unlitTris": 704,
+      "smoothTris": 704,
+      "creasedTris": 0,
+      "texturedTris": 704,
+      "vertices": 405,
+      "textureCount": 1,
+      "materialTris": {
+        "rainbow": 704
+      },
       "aabbMin": [
-        -0.2549999952316284,
+        -0.26600000262260437,
         0.0,
-        -0.00279999990016222
+        0.0
       ],
       "aabbMax": [
-        0.2549999952316284,
-        0.2549999952316284,
+        0.26600000262260437,
+        0.26600000262260437,
         0.00279999990016222
       ],
-      "fileBytes": 76216,
+      "fileBytes": 33676,
       "contactCount": 0,
       "maxContactError": 0.0
     },
     "world_crystals": {
       "file": "world_crystals.glb",
-      "triCount": 1027,
-      "pbrTris": 931,
-      "unlitTris": 96,
+      "triCount": 1445,
+      "pbrTris": 1375,
+      "unlitTris": 70,
+      "smoothTris": 0,
+      "creasedTris": 1445,
+      "texturedTris": 1375,
+      "vertices": 3696,
+      "textureCount": 2,
+      "materialTris": {
+        "granite": 639,
+        "gem": 736,
+        "light": 70
+      },
       "aabbMin": [
-        -0.1871853470802307,
-        0.013158729299902916,
-        -0.034506428986787796
+        -0.18045713007450104,
+        0.01338268257677555,
+        -0.03360877186059952
       ],
       "aabbMax": [
-        0.18708954751491547,
-        0.09751937538385391,
-        0.14658145606517792
+        0.1852586716413498,
+        0.07358760386705399,
+        0.1435258984565735
       ],
-      "fileBytes": 121456,
-      "contactCount": 151,
-      "maxContactError": 1.1440745503743521e-08
+      "fileBytes": 239120,
+      "contactCount": 213,
+      "maxContactError": 8.489816138296247e-09
     },
     "world_flowers": {
       "file": "world_flowers.glb",
-      "triCount": 1566,
-      "pbrTris": 1566,
+      "triCount": 1101,
+      "pbrTris": 1101,
       "unlitTris": 0,
+      "smoothTris": 816,
+      "creasedTris": 285,
+      "texturedTris": 1101,
+      "vertices": 1911,
+      "textureCount": 3,
+      "materialTris": {
+        "leaf": 621,
+        "coat": 240,
+        "soil": 240
+      },
       "aabbMin": [
-        -0.1343003511428833,
-        0.015505272895097733,
-        0.02124141901731491
+        -0.12783649563789368,
+        0.019968843087553978,
+        0.025280987843871117
       ],
       "aabbMax": [
-        0.13645228743553162,
-        0.0873219296336174,
-        0.171739399433136
+        0.13196487724781036,
+        0.0794176384806633,
+        0.16879494488239288
       ],
-      "fileBytes": 188972,
-      "contactCount": 82,
-      "maxContactError": 6.521739211173827e-09
+      "fileBytes": 148256,
+      "contactCount": 95,
+      "maxContactError": 7.669569385831965e-09
     },
     "world_sun": {
       "file": "world_sun.glb",
-      "triCount": 360,
-      "pbrTris": 0,
-      "unlitTris": 360,
+      "triCount": 1252,
+      "pbrTris": 964,
+      "unlitTris": 288,
+      "smoothTris": 1100,
+      "creasedTris": 152,
+      "texturedTris": 416,
+      "vertices": 1195,
+      "textureCount": 1,
+      "materialTris": {
+        "corona": 548,
+        "brass": 416,
+        "light": 288
+      },
       "aabbMin": [
-        -0.052000001072883606,
-        -0.04503332078456879,
-        -0.02399163693189621
+        -0.0430000014603138,
+        -0.0430000014603138,
+        -0.02969464287161827
       ],
       "aabbMax": [
-        0.052000001072883606,
-        0.04503332078456879,
-        0.02399163693189621
+        0.0430000014603138,
+        0.0430000014603138,
+        0.02969464287161827
       ],
-      "fileBytes": 31180,
+      "fileBytes": 87236,
       "contactCount": 0,
       "maxContactError": 0.0
     },
     "world_moon": {
       "file": "world_moon.glb",
-      "triCount": 444,
-      "pbrTris": 396,
-      "unlitTris": 48,
+      "triCount": 1000,
+      "pbrTris": 928,
+      "unlitTris": 72,
+      "smoothTris": 1000,
+      "creasedTris": 0,
+      "texturedTris": 928,
+      "vertices": 632,
+      "textureCount": 2,
+      "materialTris": {
+        "opal": 696,
+        "brass": 232,
+        "light": 72
+      },
       "aabbMin": [
-        -0.039136722683906555,
-        -0.03963641822338104,
-        -0.00914884451776743
+        -0.027625026181340218,
+        -0.03612601011991501,
+        -0.007966248318552971
       ],
       "aabbMax": [
-        0.039136722683906555,
-        0.03963641822338104,
-        0.00914884451776743
+        0.027625026181340218,
+        0.03612601011991501,
+        0.007966248318552971
       ],
-      "fileBytes": 53216,
+      "fileBytes": 69304,
       "contactCount": 0,
       "maxContactError": 0.0
     },
     "world_star_rings": {
       "file": "world_star_rings.glb",
-      "triCount": 1440,
-      "pbrTris": 576,
-      "unlitTris": 864,
+      "triCount": 1764,
+      "pbrTris": 1584,
+      "unlitTris": 180,
+      "smoothTris": 1764,
+      "creasedTris": 0,
+      "texturedTris": 1584,
+      "vertices": 1317,
+      "textureCount": 1,
+      "materialTris": {
+        "brass": 1584,
+        "light": 180
+      },
       "aabbMin": [
-        -0.349996954202652,
-        -0.18242810666561127,
-        -0.3352431654930115
+        -0.34115999937057495,
+        -0.18215610086917877,
+        -0.33262157440185547
       ],
       "aabbMax": [
-        0.349996954202652,
-        0.18242810666561127,
-        0.3352431654930115
+        0.34198474884033203,
+        0.18114061653614044,
+        0.33262157440185547
       ],
-      "fileBytes": 143368,
+      "fileBytes": 98536,
       "contactCount": 0,
       "maxContactError": 0.0
     },
     "stars": {
       "file": "stars.glb",
-      "triCount": 3332,
+      "triCount": 3200,
       "pbrTris": 0,
-      "unlitTris": 3332,
+      "unlitTris": 3200,
+      "smoothTris": 0,
+      "creasedTris": 3200,
+      "texturedTris": 3200,
+      "vertices": 9476,
+      "textureCount": 1,
+      "materialTris": {
+        "stellar": 3200
+      },
       "aabbMin": [
-        -2.1549503803253174,
-        -2.157966375350952,
-        -2.1519246101379395
+        -2.1590805053710938,
+        -2.154039144515991,
+        -2.159994125366211
       ],
       "aabbMax": [
-        2.159990072250366,
-        2.157723903656006,
-        2.1593194007873535
+        2.156167507171631,
+        2.155707359313965,
+        2.1586225032806396
       ],
-      "fileBytes": 280828,
+      "fileBytes": 479664,
       "contactCount": 0,
       "maxContactError": 0.0
     },
     "elem_water": {
       "file": "elem_water.glb",
-      "triCount": 528,
-      "pbrTris": 100,
-      "unlitTris": 428,
+      "triCount": 712,
+      "pbrTris": 640,
+      "unlitTris": 72,
+      "smoothTris": 712,
+      "creasedTris": 0,
+      "texturedTris": 640,
+      "vertices": 507,
+      "textureCount": 1,
+      "materialTris": {
+        "gem": 448,
+        "light": 72,
+        "opal": 192
+      },
       "aabbMin": [
-        -0.031454898416996,
-        -0.029337819665670395,
-        -0.0313035324215889
+        -0.028633907437324524,
+        -0.041201140731573105,
+        -0.02675398625433445
       ],
       "aabbMax": [
-        0.031454898416996,
-        0.029337819665670395,
-        0.0313035324215889
+        0.028633907437324524,
+        0.041201140731573105,
+        0.02675398625433445
       ],
-      "fileBytes": 49740,
+      "fileBytes": 38504,
       "contactCount": 0,
       "maxContactError": 0.0
     },
     "elem_fire": {
       "file": "elem_fire.glb",
-      "triCount": 150,
-      "pbrTris": 0,
-      "unlitTris": 150,
+      "triCount": 550,
+      "pbrTris": 440,
+      "unlitTris": 110,
+      "smoothTris": 550,
+      "creasedTris": 0,
+      "texturedTris": 330,
+      "vertices": 410,
+      "textureCount": 1,
+      "materialTris": {
+        "light": 110,
+        "flame": 330,
+        "corona": 110
+      },
       "aabbMin": [
-        -0.030257169157266617,
-        -0.039183035492897034,
-        -0.023836251348257065
+        -0.02618667110800743,
+        -0.0390799455344677,
+        -0.023531204089522362
       ],
       "aabbMax": [
-        0.030257169157266617,
-        0.039183035492897034,
-        0.023836251348257065
+        0.02618667110800743,
+        0.0390799455344677,
+        0.023531204089522362
       ],
-      "fileBytes": 13648,
+      "fileBytes": 31956,
       "contactCount": 0,
       "maxContactError": 0.0
     },
     "elem_earth": {
       "file": "elem_earth.glb",
-      "triCount": 298,
-      "pbrTris": 268,
-      "unlitTris": 30,
+      "triCount": 884,
+      "pbrTris": 884,
+      "unlitTris": 0,
+      "smoothTris": 884,
+      "creasedTris": 0,
+      "texturedTris": 884,
+      "vertices": 695,
+      "textureCount": 2,
+      "materialTris": {
+        "granite": 324,
+        "leaf": 560
+      },
       "aabbMin": [
-        -0.03660878539085388,
-        -0.030857715755701065,
-        -0.02903459407389164
+        -0.038119565695524216,
+        -0.0364498645067215,
+        -0.03864894434809685
       ],
       "aabbMax": [
-        0.03660878539085388,
-        0.030857715755701065,
-        0.02903459407389164
+        0.038119565695524216,
+        0.0364498645067215,
+        0.03864894434809685
       ],
-      "fileBytes": 36448,
+      "fileBytes": 103632,
       "contactCount": 0,
       "maxContactError": 0.0
     },
     "elem_wind": {
       "file": "elem_wind.glb",
-      "triCount": 848,
-      "pbrTris": 560,
-      "unlitTris": 288,
+      "triCount": 1060,
+      "pbrTris": 660,
+      "unlitTris": 400,
+      "smoothTris": 1060,
+      "creasedTris": 0,
+      "texturedTris": 660,
+      "vertices": 704,
+      "textureCount": 2,
+      "materialTris": {
+        "opal": 600,
+        "light": 400,
+        "leaf": 60
+      },
       "aabbMin": [
-        -0.03082314319908619,
-        -0.029142946004867554,
-        -0.02895035222172737
+        -0.029559291899204254,
+        -0.029544366523623466,
+        -0.028798233717679977
       ],
       "aabbMax": [
-        0.03082314319908619,
-        0.029142946004867554,
-        0.02895035222172737
+        0.029559291899204254,
+        0.029544366523623466,
+        0.028798233717679977
       ],
-      "fileBytes": 93164,
+      "fileBytes": 65884,
       "contactCount": 0,
       "maxContactError": 0.0
     },
     "elem_cloud": {
       "file": "elem_cloud.glb",
-      "triCount": 288,
-      "pbrTris": 288,
+      "triCount": 900,
+      "pbrTris": 900,
       "unlitTris": 0,
+      "smoothTris": 900,
+      "creasedTris": 0,
+      "texturedTris": 900,
+      "vertices": 675,
+      "textureCount": 1,
+      "materialTris": {
+        "cloud": 900
+      },
       "aabbMin": [
-        -0.04025287553668022,
-        -0.022941088303923607,
-        -0.024154536426067352
+        -0.040811359882354736,
+        -0.02066156268119812,
+        -0.022540492936968803
       ],
       "aabbMax": [
-        0.04025287553668022,
-        0.022941088303923607,
-        0.024154536426067352
+        0.040811359882354736,
+        0.02066156268119812,
+        0.022540492936968803
       ],
-      "fileBytes": 35720,
+      "fileBytes": 47920,
       "contactCount": 0,
       "maxContactError": 0.0
     },
     "elem_lightning": {
       "file": "elem_lightning.glb",
-      "triCount": 150,
-      "pbrTris": 0,
-      "unlitTris": 150,
+      "triCount": 1118,
+      "pbrTris": 1038,
+      "unlitTris": 80,
+      "smoothTris": 1034,
+      "creasedTris": 84,
+      "texturedTris": 948,
+      "vertices": 1090,
+      "textureCount": 2,
+      "materialTris": {
+        "cloud": 900,
+        "corona": 90,
+        "light": 80,
+        "gem": 48
+      },
       "aabbMin": [
-        -0.029117096215486526,
-        -0.03824660927057266,
-        -0.0069539290852844715
+        -0.02724413014948368,
+        -0.0378105491399765,
+        -0.015055764466524124
       ],
       "aabbMax": [
-        0.029117096215486526,
-        0.03824660927057266,
-        0.0069539290852844715
+        0.02724413014948368,
+        0.0378105491399765,
+        0.015055764466524124
       ],
-      "fileBytes": 13676,
+      "fileBytes": 76280,
       "contactCount": 0,
       "maxContactError": 0.0
     },
     "elem_island": {
       "file": "elem_island.glb",
-      "triCount": 528,
-      "pbrTris": 528,
+      "triCount": 854,
+      "pbrTris": 854,
       "unlitTris": 0,
+      "smoothTris": 732,
+      "creasedTris": 122,
+      "texturedTris": 854,
+      "vertices": 982,
+      "textureCount": 6,
+      "materialTris": {
+        "soil": 160,
+        "granite": 110,
+        "wood": 156,
+        "leaf": 252,
+        "sea": 76,
+        "cloud": 100
+      },
       "aabbMin": [
-        -0.039743855595588684,
-        -0.02800380252301693,
-        -0.039616744965314865
+        -0.03615161404013634,
+        -0.03241179138422012,
+        -0.03804799169301987
       ],
       "aabbMax": [
-        0.039743855595588684,
-        0.02800380252301693,
-        0.039616744965314865
+        0.03615161404013634,
+        0.03241179138422012,
+        0.03804799169301987
       ],
-      "fileBytes": 64528,
+      "fileBytes": 208340,
       "contactCount": 0,
       "maxContactError": 0.0
     },
     "elem_plant": {
       "file": "elem_plant.glb",
-      "triCount": 294,
-      "pbrTris": 294,
+      "triCount": 752,
+      "pbrTris": 752,
       "unlitTris": 0,
+      "smoothTris": 740,
+      "creasedTris": 12,
+      "texturedTris": 752,
+      "vertices": 628,
+      "textureCount": 2,
+      "materialTris": {
+        "leaf": 652,
+        "opal": 100
+      },
       "aabbMin": [
-        -0.029808344319462776,
-        -0.03210802003741264,
-        -0.014156060293316841
+        -0.02782549522817135,
+        -0.03924606740474701,
+        -0.023735329508781433
       ],
       "aabbMax": [
-        0.029808344319462776,
-        0.03210802003741264,
-        0.014156060293316841
+        0.02782549522817135,
+        0.03924606740474701,
+        0.023735329508781433
       ],
-      "fileBytes": 36440,
+      "fileBytes": 61268,
       "contactCount": 0,
       "maxContactError": 0.0
     },
     "elem_life": {
       "file": "elem_life.glb",
-      "triCount": 636,
-      "pbrTris": 156,
-      "unlitTris": 480,
+      "triCount": 978,
+      "pbrTris": 784,
+      "unlitTris": 194,
+      "smoothTris": 962,
+      "creasedTris": 16,
+      "texturedTris": 784,
+      "vertices": 736,
+      "textureCount": 2,
+      "materialTris": {
+        "brass": 320,
+        "gem": 464,
+        "light": 194
+      },
       "aabbMin": [
-        -0.031435173004865646,
-        -0.03953017666935921,
-        -0.030198395252227783
+        -0.017498722299933434,
+        -0.039200738072395325,
+        -0.017360014840960503
       ],
       "aabbMax": [
-        0.031435173004865646,
-        0.03953017666935921,
-        0.030198395252227783
+        0.017498722299933434,
+        0.039200738072395325,
+        0.017360014840960503
       ],
-      "fileBytes": 60808,
+      "fileBytes": 73356,
       "contactCount": 0,
       "maxContactError": 0.0
     },
     "elem_hourglass": {
       "file": "elem_hourglass.glb",
-      "triCount": 598,
-      "pbrTris": 488,
-      "unlitTris": 110,
+      "triCount": 1472,
+      "pbrTris": 1456,
+      "unlitTris": 16,
+      "smoothTris": 576,
+      "creasedTris": 896,
+      "texturedTris": 1456,
+      "vertices": 2464,
+      "textureCount": 3,
+      "materialTris": {
+        "glass": 476,
+        "brass": 818,
+        "soil": 162,
+        "light": 16
+      },
       "aabbMin": [
-        -0.02571127377450466,
-        -0.035353001207113266,
-        -0.02571127377450466
+        -0.02329740859568119,
+        -0.0362592376768589,
+        -0.02329740859568119
       ],
       "aabbMax": [
-        0.02571127377450466,
-        0.035353001207113266,
-        0.02571127377450466
+        0.02329740859568119,
+        0.0362592376768589,
+        0.02329740859568119
       ],
-      "fileBytes": 69588,
+      "fileBytes": 178448,
       "contactCount": 0,
       "maxContactError": 0.0
     },
     "elem_sun": {
       "file": "elem_sun.glb",
-      "triCount": 360,
-      "pbrTris": 0,
-      "unlitTris": 360,
+      "triCount": 1252,
+      "pbrTris": 964,
+      "unlitTris": 288,
+      "smoothTris": 1100,
+      "creasedTris": 152,
+      "texturedTris": 416,
+      "vertices": 1199,
+      "textureCount": 1,
+      "materialTris": {
+        "corona": 548,
+        "brass": 416,
+        "light": 288
+      },
       "aabbMin": [
         -0.041999999433755875,
-        -0.036373067647218704,
-        -0.01937785930931568
+        -0.041999999433755875,
+        -0.029004070907831192
       ],
       "aabbMax": [
         0.041999999433755875,
-        0.036373067647218704,
-        0.01937785930931568
+        0.041999999433755875,
+        0.029004070907831192
       ],
-      "fileBytes": 31288,
+      "fileBytes": 87536,
       "contactCount": 0,
       "maxContactError": 0.0
     },
     "elem_moon": {
       "file": "elem_moon.glb",
-      "triCount": 444,
-      "pbrTris": 396,
-      "unlitTris": 48,
+      "triCount": 1000,
+      "pbrTris": 928,
+      "unlitTris": 72,
+      "smoothTris": 1000,
+      "creasedTris": 0,
+      "texturedTris": 928,
+      "vertices": 632,
+      "textureCount": 2,
+      "materialTris": {
+        "opal": 696,
+        "brass": 232,
+        "light": 72
+      },
       "aabbMin": [
-        -0.03735778108239174,
-        -0.037834763526916504,
-        -0.008732987567782402
+        -0.026982583105564117,
+        -0.035285867750644684,
+        -0.007780986372381449
       ],
       "aabbMax": [
-        0.03735778108239174,
-        0.037834763526916504,
-        0.008732987567782402
+        0.026982583105564117,
+        0.035285867750644684,
+        0.007780986372381449
       ],
-      "fileBytes": 53328,
+      "fileBytes": 69428,
       "contactCount": 0,
       "maxContactError": 0.0
     },
     "elem_crystal": {
       "file": "elem_crystal.glb",
-      "triCount": 330,
-      "pbrTris": 330,
-      "unlitTris": 0,
+      "triCount": 548,
+      "pbrTris": 488,
+      "unlitTris": 60,
+      "smoothTris": 120,
+      "creasedTris": 428,
+      "texturedTris": 488,
+      "vertices": 1336,
+      "textureCount": 2,
+      "materialTris": {
+        "granite": 120,
+        "gem": 368,
+        "light": 60
+      },
       "aabbMin": [
-        -0.03472607955336571,
-        -0.035592105239629745,
-        -0.025366418063640594
+        -0.028530968353152275,
+        -0.03522782400250435,
+        -0.02898331545293331
       ],
       "aabbMax": [
-        0.03472607955336571,
-        0.035592105239629745,
-        0.025366418063640594
+        0.028530968353152275,
+        0.03522782400250435,
+        0.02898331545293331
       ],
-      "fileBytes": 40768,
+      "fileBytes": 120812,
       "contactCount": 0,
       "maxContactError": 0.0
     },
     "elem_village": {
       "file": "elem_village.glb",
-      "triCount": 408,
-      "pbrTris": 384,
-      "unlitTris": 24,
+      "triCount": 970,
+      "pbrTris": 970,
+      "unlitTris": 0,
+      "smoothTris": 306,
+      "creasedTris": 664,
+      "texturedTris": 802,
+      "vertices": 1747,
+      "textureCount": 5,
+      "materialTris": {
+        "soil": 110,
+        "tile": 104,
+        "wood": 414,
+        "window": 168,
+        "granite": 48,
+        "leaf": 126
+      },
       "aabbMin": [
-        -0.036835018545389175,
-        -0.03763330727815628,
-        -0.036835018545389175
+        -0.037444375455379486,
+        -0.029895108193159103,
+        -0.0365055687725544
       ],
       "aabbMax": [
-        0.036835018545389175,
-        0.03763330727815628,
-        0.036835018545389175
+        0.037444375455379486,
+        0.029895108193159103,
+        0.0365055687725544
       ],
-      "fileBytes": 49880,
+      "fileBytes": 245560,
       "contactCount": 0,
       "maxContactError": 0.0
     },
     "elem_star": {
       "file": "elem_star.glb",
-      "triCount": 160,
-      "pbrTris": 0,
-      "unlitTris": 160,
+      "triCount": 684,
+      "pbrTris": 684,
+      "unlitTris": 0,
+      "smoothTris": 620,
+      "creasedTris": 64,
+      "texturedTris": 488,
+      "vertices": 642,
+      "textureCount": 2,
+      "materialTris": {
+        "brass": 320,
+        "corona": 196,
+        "opal": 168
+      },
       "aabbMin": [
         -0.041999999433755875,
         -0.041999999433755875,
-        -0.015876000747084618
+        -0.00969796720892191
       ],
       "aabbMax": [
         0.041999999433755875,
         0.041999999433755875,
-        0.015876000747084618
+        0.00969796720892191
       ],
-      "fileBytes": 14488,
+      "fileBytes": 67472,
       "contactCount": 0,
       "maxContactError": 0.0
     },
     "elem_cosmos": {
       "file": "elem_cosmos.glb",
-      "triCount": 872,
-      "pbrTris": 80,
-      "unlitTris": 792,
+      "triCount": 1148,
+      "pbrTris": 940,
+      "unlitTris": 208,
+      "smoothTris": 1148,
+      "creasedTris": 0,
+      "texturedTris": 940,
+      "vertices": 816,
+      "textureCount": 2,
+      "materialTris": {
+        "gem": 256,
+        "light": 208,
+        "brass": 684
+      },
       "aabbMin": [
-        -0.035582464188337326,
-        -0.025395937263965607,
-        -0.03680568188428879
+        -0.031062811613082886,
+        -0.035125941038131714,
+        -0.03435466066002846
       ],
       "aabbMax": [
-        0.035582464188337326,
-        0.025395937263965607,
-        0.03680568188428879
+        0.031062811613082886,
+        0.035125941038131714,
+        0.03435466066002846
       ],
-      "fileBytes": 77908,
+      "fileBytes": 78376,
       "contactCount": 0,
       "maxContactError": 0.0
     },
     "orb_liquid": {
       "file": "orb_liquid.glb",
-      "triCount": 256,
-      "pbrTris": 256,
-      "unlitTris": 0,
+      "triCount": 1304,
+      "pbrTris": 1220,
+      "unlitTris": 84,
+      "smoothTris": 1256,
+      "creasedTris": 48,
+      "texturedTris": 1220,
+      "vertices": 1026,
+      "textureCount": 3,
+      "materialTris": {
+        "brass": 600,
+        "light": 84,
+        "glass": 324,
+        "sea": 128,
+        "gem": 168
+      },
       "aabbMin": [
-        -0.03819200024008751,
-        -0.041999999433755875,
-        -0.03819200024008751
+        -0.04107729718089104,
+        -0.03667605668306351,
+        -0.03878394886851311
       ],
       "aabbMax": [
-        0.03819200024008751,
-        0.041999999433755875,
-        0.03819200024008751
+        0.04107729718089104,
+        0.03667605668306351,
+        0.03878394886851311
       ],
-      "fileBytes": 32112,
+      "fileBytes": 116972,
       "contactCount": 0,
       "maxContactError": 0.0
     },
     "orb_stone": {
       "file": "orb_stone.glb",
-      "triCount": 270,
-      "pbrTris": 270,
-      "unlitTris": 0,
+      "triCount": 1112,
+      "pbrTris": 996,
+      "unlitTris": 116,
+      "smoothTris": 484,
+      "creasedTris": 628,
+      "texturedTris": 996,
+      "vertices": 2100,
+      "textureCount": 3,
+      "materialTris": {
+        "brass": 400,
+        "light": 116,
+        "granite": 182,
+        "gem": 414
+      },
       "aabbMin": [
-        -0.03544681519269943,
-        -0.03328012302517891,
-        -0.033438391983509064
+        -0.04102172330021858,
+        -0.034000832587480545,
+        -0.03950880095362663
       ],
       "aabbMax": [
-        0.03544681519269943,
-        0.03328012302517891,
-        0.033438391983509064
+        0.04102172330021858,
+        0.034000832587480545,
+        0.03950880095362663
       ],
-      "fileBytes": 33708,
+      "fileBytes": 186108,
       "contactCount": 0,
       "maxContactError": 0.0
     },
     "orb_flame": {
       "file": "orb_flame.glb",
-      "triCount": 262,
-      "pbrTris": 140,
-      "unlitTris": 122,
+      "triCount": 1370,
+      "pbrTris": 1276,
+      "unlitTris": 94,
+      "smoothTris": 1322,
+      "creasedTris": 48,
+      "texturedTris": 1206,
+      "vertices": 1106,
+      "textureCount": 3,
+      "materialTris": {
+        "brass": 600,
+        "light": 94,
+        "glass": 256,
+        "flame": 210,
+        "corona": 70,
+        "granite": 140
+      },
       "aabbMin": [
-        -0.028701763600111008,
-        -0.03791399300098419,
-        -0.028119200840592384
+        -0.039867889136075974,
+        -0.037977926433086395,
+        -0.03611886501312256
       ],
       "aabbMax": [
-        0.028701763600111008,
-        0.03791399300098419,
-        0.028119200840592384
+        0.039867889136075974,
+        0.037977926433086395,
+        0.03611886501312256
       ],
-      "fileBytes": 28980,
+      "fileBytes": 142144,
       "contactCount": 0,
       "maxContactError": 0.0
     },
     "orb_mist": {
       "file": "orb_mist.glb",
-      "triCount": 550,
-      "pbrTris": 534,
-      "unlitTris": 16,
+      "triCount": 1292,
+      "pbrTris": 1132,
+      "unlitTris": 160,
+      "smoothTris": 1260,
+      "creasedTris": 32,
+      "texturedTris": 1132,
+      "vertices": 917,
+      "textureCount": 3,
+      "materialTris": {
+        "brass": 400,
+        "light": 160,
+        "glass": 324,
+        "mist": 408
+      },
       "aabbMin": [
-        -0.03506198897957802,
-        -0.03302769735455513,
-        -0.03557181730866432
+        -0.037306614220142365,
+        -0.0364835262298584,
+        -0.038316868245601654
       ],
       "aabbMax": [
-        0.03506198897957802,
-        0.03302769735455513,
-        0.03557181730866432
+        0.037306614220142365,
+        0.0364835262298584,
+        0.038316868245601654
       ],
-      "fileBytes": 67600,
+      "fileBytes": 94332,
       "contactCount": 0,
       "maxContactError": 0.0
     },
     "orb_bio": {
       "file": "orb_bio.glb",
-      "triCount": 584,
-      "pbrTris": 584,
-      "unlitTris": 0,
+      "triCount": 1308,
+      "pbrTris": 1204,
+      "unlitTris": 104,
+      "smoothTris": 1260,
+      "creasedTris": 48,
+      "texturedTris": 1204,
+      "vertices": 1078,
+      "textureCount": 5,
+      "materialTris": {
+        "brass": 600,
+        "light": 104,
+        "glass": 224,
+        "soil": 56,
+        "wood": 78,
+        "leaf": 246
+      },
       "aabbMin": [
-        -0.0361570343375206,
-        -0.04199392348527908,
-        -0.03408113867044449
+        -0.03717348352074623,
+        -0.03667605668306351,
+        -0.038554806262254715
       ],
       "aabbMax": [
-        0.0361570343375206,
-        0.04199392348527908,
-        0.03408113867044449
+        0.03717348352074623,
+        0.03667605668306351,
+        0.038554806262254715
       ],
-      "fileBytes": 71636,
+      "fileBytes": 167376,
       "contactCount": 0,
       "maxContactError": 0.0
     },
     "orb_metal": {
       "file": "orb_metal.glb",
-      "triCount": 444,
-      "pbrTris": 348,
-      "unlitTris": 96,
+      "triCount": 1400,
+      "pbrTris": 1188,
+      "unlitTris": 212,
+      "smoothTris": 1060,
+      "creasedTris": 340,
+      "texturedTris": 1188,
+      "vertices": 1465,
+      "textureCount": 1,
+      "materialTris": {
+        "brass": 1188,
+        "light": 212
+      },
       "aabbMin": [
-        -0.04069432243704796,
-        -0.030053861439228058,
-        -0.03900391608476639
+        -0.041999999433755875,
+        -0.041999999433755875,
+        -0.03549295663833618
       ],
       "aabbMax": [
-        0.04069432243704796,
-        0.030053861439228058,
-        0.03900391608476639
+        0.041999999433755875,
+        0.041999999433755875,
+        0.03549295663833618
       ],
-      "fileBytes": 51680,
+      "fileBytes": 103720,
       "contactCount": 0,
       "maxContactError": 0.0
     }
+  },
+  "modelKeys": {
+    "elem_water": [
+      "water"
+    ],
+    "elem_fire": [
+      "fire"
+    ],
+    "elem_earth": [
+      "earth"
+    ],
+    "elem_wind": [
+      "wind"
+    ],
+    "orb_stone": [
+      "mud",
+      "rock",
+      "sand"
+    ],
+    "orb_flame": [
+      "lava",
+      "volcano",
+      "campfire"
+    ],
+    "orb_mist": [
+      "steam",
+      "dust",
+      "storm",
+      "rainbow",
+      "daynight",
+      "galaxy"
+    ],
+    "orb_liquid": [
+      "rain",
+      "ice",
+      "ocean",
+      "glass"
+    ],
+    "elem_cloud": [
+      "cloud"
+    ],
+    "elem_lightning": [
+      "lightning"
+    ],
+    "elem_island": [
+      "island"
+    ],
+    "orb_bio": [
+      "seed",
+      "forest",
+      "flower",
+      "fish",
+      "creature",
+      "human"
+    ],
+    "elem_plant": [
+      "plant"
+    ],
+    "elem_crystal": [
+      "crystal"
+    ],
+    "elem_life": [
+      "life"
+    ],
+    "elem_sun": [
+      "sun"
+    ],
+    "elem_moon": [
+      "moon"
+    ],
+    "elem_hourglass": [
+      "time"
+    ],
+    "elem_village": [
+      "village"
+    ],
+    "orb_metal": [
+      "lighthouse",
+      "city"
+    ],
+    "elem_star": [
+      "star"
+    ],
+    "elem_cosmos": [
+      "cosmos"
+    ]
   }
 }

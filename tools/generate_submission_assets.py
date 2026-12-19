@@ -16,6 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "docs/submission"
 ICON = ROOT / "app/src/main/res/mipmap-xxxhdpi/ic_spatial_launcher.png"
+DEFAULT_SOURCE = Path.home() / ".gemini/antigravity/brain/73675b59-60f2-460a-8f33-2e23e726d7da"
 GALLERY = {
     "screenshot_01_workbench.png": "live_m6_stage0_v2.png",
     "screenshot_02_rainbow_island.png": "live_m8_rainbow_diorama.png",
@@ -397,9 +398,7 @@ def main():
     parser.add_argument("--source-dir", type=Path, help="Folder containing the six live_*.png captures")
     parser.add_argument("--check", action="store_true", help="Check existing files without rendering")
     args = parser.parse_args()
-    if not args.check and args.source_dir is None:
-        parser.error("--source-dir is required to render new assets")
-    source = args.source_dir.expanduser().resolve() if args.source_dir else None
+    source = (args.source_dir or DEFAULT_SOURCE).expanduser().resolve()
     if not args.check:
         check_png(ICON, (1024, 1024))
         for filename in [*GALLERY.values(), "live_m7_iconic.png"]:
@@ -414,7 +413,7 @@ def main():
     for name, size in SIZES.items():
         path = OUT / name
         count = check_png(path, size)
-        if name in GALLERY and source is not None:
+        if name in GALLERY and (not args.check or args.source_dir):
             if path.read_bytes() != (source / GALLERY[name]).read_bytes():
                 raise ValueError(f"Gallery copy differs from {GALLERY[name]}")
         print(f"{name:<40} {size[0]}×{size[1]}  {count:>10,} bytes")

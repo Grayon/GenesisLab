@@ -184,7 +184,7 @@ def master():
         left[i] = tanh(gain * left[i])
         right[i] = tanh(gain * right[i])
     peak = max(max(map(abs, left)), max(map(abs, right)))
-    scale = (32768 * 10**(-1.5 / 20) - 1) / peak
+    scale = (32768 * 10**(-2.0 / 20) - 1) / peak
     pcm = array("h")
     for l,r in zip(left, right):
         pcm.append(round(scale*l + rng.random() - rng.random()))
@@ -192,7 +192,7 @@ def master():
     pcm[0] = pcm[1] = pcm[-2] = pcm[-1] = 0
     p = max(map(abs,pcm))/32768.
     rms = sqrt(sum(v*v for v in pcm) / len(pcm)) / 32768.
-    assert len(pcm) == N*2 and p < .9 and abs(20*log10(p)+1.5) < .003
+    assert len(pcm) == N*2 and p < .9 and abs(20*log10(p)+2.0) < .003
     if sys.byteorder != "little":
         pcm.byteswap()
     with wave.open(str(HERE / "promo_audio.wav"), "wb") as f:

@@ -1,6 +1,6 @@
 # PICO Space Program 2026 · 创世实验台 / Genesis Lab
 
-**Grayon** · `com.genesislab.spatial` · M8 · Android `V1.0.0` (`1`) · PICO Spatial SDK `6.3.4`
+**Grayon** · `com.genesislab.spatial` · V1.1.0 · Android `V1.1.0` (`3`) · PICO Spatial SDK `6.3.4`
 
 [中文文案](#zh) · [English copy](#en) · [素材 / Assets](#assets) · [上传清单 / Pre-upload checklist](#checklist)
 
@@ -28,7 +28,7 @@
 
 实验台按原模型的 1.10 倍展示，默认直径 73.7 厘米。单手抓起元素球，在三维空间里拖向另一颗，磁吸连线会指明配对对象。松手即可合成，也可以依次点选两颗球。双手捏合能改变微景大小，控制面板另有 0.8×、1.0× 和 1.3× 三档预设。左侧图鉴、中上方演化图谱和右侧手记同步更新，卡住时可向「神谕」逐步索取线索。
 
-合成反馈分为三档。20 种元素采用轻量反馈，11 种有专属演出，例如熔岩迸发时升起金色光柱。另有 9 种带来天气或天象。雷电沿 18 段主干和 5 条分叉从上方劈向台座，伴随程序合成的雷声。高饱和彩虹跨在微景上方，雨、雪、风暴、阳光和星光则把视线引向房间。
+合成反馈分为三档，并配有 17 种程序化空间音效（拾取、磁吸吸附、元素合成、雷鸣与环境音）。20 种元素采用轻量反馈，11 种拥有专属演出，例如 42 个精细 PBR 3D 模型（总计 77,036 三角面）搭配 2D Navier-Stokes 32 帧流体模拟的 3D 火焰、以及熔岩迸发时升起的金色光柱。另有 9 种带来沉浸式全屋天气与天象：36 段分形雷电配合暴雨黑幕穹顶从上空劈向台座并伴随程序合成雷声；高饱和实心主虹与淡雅副虹横跨微景上方；先雾后光的 6 秒体积丁达尔阳光、阴云天幕下 172 片景深飞雪、140 道晴雨与 220 道 24° 倾斜倾盆暴雨、以及带流星的漫天星光，将视线自然引向整个房间。完整互动展示详见 [在线官网 (Live Demo)](https://grayon.github.io/GenesisLab/) 与 [30 秒动态预览](demo_preview.gif)。
 
 从空环、海洋、岛屿、云雨、草木、生命、村落到星海，七次关键投入串起八个阶段。沿途还能点亮 15 处额外风景。最后一次投入后，星轨越过桌沿，字幕浮现——「世界最初一无所有，直到你伸出了手。」收起星幕，岛上的灯依然亮着。你可以继续试配，也可以重播终幕。
 
@@ -66,7 +66,7 @@ Drop water into an empty ring to make a sea. Mix water with earth, add more eart
 
 The diorama starts at 1.10 times its model size, 73.7 cm across. Grab an orb and move it through space. A magnetic tether shows which neighbour it will combine with when you release it. You can also tap two orbs in sequence. Pinch with both hands to resize the scene, or choose 0.8×, 1.0× or 1.3× in Controls. Three dark-glass windows keep your collection, evolution path and recent recipes in view. Ask the oracle for one clue at a time.
 
-Effects come in three tiers. Twenty elements use subtle cues, eleven have signature moments such as a burst of lava and a column of gold, and nine evoke weather or celestial events. A 3D lightning bolt with 18 segments and five forks strikes the workbench with a procedurally composed thunderclap. A vivid rainbow spans the miniature island. Rain, snow, storms, sunbursts and a glimpse of starlight reach out into the room.
+Effects come in three tiers, backed by 17 procedurally synthesized spatial WAV cues covering grab, magnetic lock, elemental bursts, thunder, and ambience. Twenty elements use subtle cues, while eleven deliver signature moments—paired with 42 realistic PBR 3D models (77,036 triangles), a 2D Navier-Stokes 32-frame fluid-simulated 3D flame, and a rising gold column on lava bursts. Nine elements trigger full-room weather and celestial events: a 36-segment fractal lightning bolt strikes the workbench under a storm-blackout sky dome with procedural thunder; a high-saturation solid rainbow and faint secondary bow span the miniature island; a two-stage fog-first volumetric Tyndall sunburst, a winter overcast dome with 172 multi-depth snowflakes, upright rain (140 streaks) and a 220-streak torrential slanted storm with ceiling clouds, plus astronomical starlight and meteors reach out into the room. See the live interactive showcase at [grayon.github.io/GenesisLab](https://grayon.github.io/GenesisLab/) and [demo_preview.gif](demo_preview.gif).
 
 Seven offerings take the world through eight stages, from an empty ring to an ocean, an island, rain, greenery, wildlife, a village and finally a starfield. You can add 15 optional landscape features along the way. As the stars spread beyond the table, the closing words appear in Chinese. “At first there was nothing. Then you reached out.” Fold the sky away and the village lights stay on. Keep experimenting or replay the finale.
 
@@ -84,20 +84,21 @@ Genesis Lab uses Kotlin and PICO Spatial SDK 6.3.4. A mixed reality DefaultStage
 
 ## 上传素材 / Upload assets
 
-封面和海报为宣传合成图，取自终幕台座、彩虹弧段、熔岩光柱及图标晶石。五张展示截图均为未经修改的 Vulkan 原图。
+封面和海报为宣传合成图，取自 V1.1.0 终幕台座、实心彩虹与流体火焰、36 段雷电光柱及图标晶石。五张展示截图均为未经修改的 V1.1.0 Vulkan 原图。
 
-The cover and poster combine the finale diorama, rainbow, lava light pillar and icon crystal. The five gallery PNGs are unedited Vulkan captures.
+The cover and poster combine the V1.1.0 finale diorama, solid rainbow and fluid fire, 36-segment lightning pillar, and icon crystal. The five gallery PNGs are unedited V1.1.0 Vulkan captures.
 
 | 上传用途 / Slot | PNG | 像素 / Pixels | 设计源文件 / Source |
 | --- | --- | --- | --- |
 | 图标 / Icon | [icon_1024x1024.png](icon_1024x1024.png) | 1024 × 1024 | [ic_spatial_launcher.png](../../app/src/main/res/mipmap-xxxhdpi/ic_spatial_launcher.png) |
-| 横版封面 / Cover | [cover_landscape_1920x1080.png](cover_landscape_1920x1080.png) | 1920 × 1080 | `live_m6_finale.png` + `live_m8_rainbow_diorama.png` + `live_m7_iconic.png` + icon |
+| 横版封面 / Cover | [cover_landscape_1920x1080.png](cover_landscape_1920x1080.png) | 1920 × 1080 | V1.1.0 `live_m6_finale.png` + `live_m8_rainbow_diorama.png` + `live_m7_iconic.png` + icon |
 | 竖版海报 / Poster | [poster_portrait_1080x1440.png](poster_portrait_1080x1440.png) | 1080 × 1440 | 同上 / Same sources |
-| 01 实验台 / Workbench | [screenshot_01_workbench.png](screenshot_01_workbench.png) | 1920 × 1080 | `live_m6_stage0_v2.png` |
-| 02 彩虹岛 / Rainbow island | [screenshot_02_rainbow_island.png](screenshot_02_rainbow_island.png) | 1920 × 1080 | `live_m8_rainbow_diorama.png` |
-| 03 雷电 / Lightning | [screenshot_03_lightning_strike.png](screenshot_03_lightning_strike.png) | 1920 × 1080 | `live_m6_lightning.png` |
-| 04 村落 / Village | [screenshot_04_village.png](screenshot_04_village.png) | 1920 × 1080 | `live_m6_village.png` |
-| 05 星海 / Cosmic finale | [screenshot_05_cosmic_finale.png](screenshot_05_cosmic_finale.png) | 1920 × 1080 | `live_m6_finale.png` |
+| 01 实验台 / Workbench | [screenshot_01_workbench.png](screenshot_01_workbench.png) | 1920 × 1080 | V1.1.0 `live_m6_stage0_v2.png` |
+| 02 彩虹岛 / Rainbow island | [screenshot_02_rainbow_island.png](screenshot_02_rainbow_island.png) | 1920 × 1080 | V1.1.0 `live_m8_rainbow_diorama.png` |
+| 03 雷电 / Lightning | [screenshot_03_lightning_strike.png](screenshot_03_lightning_strike.png) | 1920 × 1080 | V1.1.0 `live_m6_lightning.png` |
+| 04 村落 / Village | [screenshot_04_village.png](screenshot_04_village.png) | 1920 × 1080 | V1.1.0 `live_m6_village.png` |
+| 05 星海 / Cosmic finale | [screenshot_05_cosmic_finale.png](screenshot_05_cosmic_finale.png) | 1920 × 1080 | V1.1.0 `live_m6_finale.png` |
+| 动态预览 / Demo GIF | [demo_preview.gif](demo_preview.gif) | 640 × 360 | 截取自 V1.1.0 `dist/GenesisLab_Promo_30s.mp4` |
 
 <a id="checklist"></a>
 
