@@ -56,6 +56,7 @@ private const val CAROUSEL_CYCLE_SECONDS = 10f
 private const val CAROUSEL_REPLENISH_SECONDS = 1.2f
 private const val CAROUSEL_LOW_STOCK = 4
 private const val CAROUSEL_STOCK_TARGET = 6
+private const val FRESH_ORB_PROTECT_MS = 28_000L
 private val RECYCLE_BIN_LOCAL = Vector3(RECYCLE_BIN_LOCAL_VEC.x, RECYCLE_BIN_LOCAL_VEC.y, RECYCLE_BIN_LOCAL_VEC.z)
 private val operationSequence = AtomicLong()
 private val spin = Array(1440) { EulerAngles(0f, it * 0.25f, 0f) }
@@ -238,6 +239,8 @@ private class PendingPointer(
     var kind: InteractionKind,
     var sawPinch: Boolean,
     var pinchStartMs: Long,
+    var downHandSide: HandSide? = null,
+    var downHandRoot: Vec3? = null,
 ) {
     var last = down
     var active = false
@@ -252,6 +255,7 @@ private class HandGrab(
     val kind: InteractionKind,
     var handSide: HandSide?,
     val gazePull: GazePullMotion?,
+    var recycleDwellSec: Float = 0f,
 )
 
 private class MultiGrab : InputOwner {
@@ -348,7 +352,12 @@ internal class GenesisSceneController(
     private val pointers = mutableMapOf<Long, PendingPointer>()
     private val orphanIds = ArrayList<Long>(4)
     private val pendingPromotes = ArrayList<PendingPointer>(2)
+    private val protectedOrbUntilMs = HashMap<String, Long>(ORB_LIMIT)
     private var nextRemotePromoteAtMs = Long.MAX_VALUE
+    private var watchHandSide: HandSide? = null
+    private var watchHandDownX = 0f
+    private var watchHandDownY = 0f
+    private var watchHandDownZ = 0f
     private var remoteHoldPromoteQueued = false
     private val releaseCooldowns = mutableMapOf<Long, Long>()
     private val world: MicroWorld
@@ -592,6 +601,7 @@ internal class GenesisSceneController(
         body.flame = null
         content.clearAccessibilityActions(body.node.entity)
         releaseCooldowns.remove(body.node.entity.id)
+        protectedOrbUntilMs.remove(body.orb.instanceId)
         body.node.entity.destroy()
         bodies[body.orb.slotIndex] = null
     }
@@ -635,6 +645,7 @@ internal class GenesisSceneController(
             } else if (!continuing) {
                 carouselTimer = 0f
             }
+            protectedOrbUntilMs.clear()
             for (sculpture in sculptures) {
                 sculpture.node.entity.components[AccessibilityComponent::class.java]?.value =
                     if (state.isDemoSession) "演示中" else "可取出"
@@ -647,6 +658,13 @@ internal class GenesisSceneController(
         if (event is GameEvent.CombineSuccess || event is GameEvent.WorldEvolved ||
             event is GameEvent.BonusWorldEffectActivated) {
             if (carouselTimer >= 0f) carouselTimer = 0f
+        }
+        when (event) {
+            is GameEvent.OrbSpawned ->
+                protectedOrbUntilMs[event.orb.instanceId] = SystemClock.uptimeMillis() + FRESH_ORB_PROTECT_MS
+            is GameEvent.CombineSuccess ->
+                protectedOrbUntilMs[event.result.instanceId] = SystemClock.uptimeMillis() + FRESH_ORB_PROTECT_MS
+            else -> Unit
         }
         roomWeather.setFinale(state.showFinale)
         val point = success?.let { playSynthesis(it) }
@@ -868,7 +886,18 @@ internal class GenesisSceneController(
         return if (isValidTrackedHandRoot(rootPos)) rootPos else null
     }
 
-    private fun selectHandForGaze(excluded: HandSide?): Pair<HandSide, Vec3>? {
+    private fun targetRootX(entity: Entity): Float {
+        hit(entity)?.let { return desk.position.x + it.node.position.x * deskScale }
+        if (entity.id in emitters) {
+            for (i in sculptures.indices) {
+                val n = sculptures[i].node
+                if (n.entity.id == entity.id) return desk.position.x + n.position.x * deskScale
+            }
+        }
+        return 0f
+    }
+
+    private fun selectHandForGaze(excluded: HandSide?, orbRootX: Float = 0f): Pair<HandSide, Vec3>? {
         val state = latestHands ?: return null
         val leftRoot = if (excluded != HandSide.LEFT && state.leftPinching && state.leftPos != null) {
             trackingHandToRoot(state.leftPos)?.takeIf(::isValidTrackedHandRoot)
@@ -876,11 +905,9 @@ internal class GenesisSceneController(
         val rightRoot = if (excluded != HandSide.RIGHT && state.rightPinching && state.rightPos != null) {
             trackingHandToRoot(state.rightPos)?.takeIf(::isValidTrackedHandRoot)
         } else null
-        return when {
-            leftRoot != null && rightRoot != null ->
-                if (state.leftPinch > state.rightPinch) HandSide.LEFT to leftRoot else HandSide.RIGHT to rightRoot
-            rightRoot != null -> HandSide.RIGHT to rightRoot
-            leftRoot != null -> HandSide.LEFT to leftRoot
+        return when (chooseGazeHandSide(state.leftPinch, leftRoot != null, state.rightPinch, rightRoot != null, orbRootX)) {
+            -1 -> HandSide.LEFT to checkNotNull(leftRoot)
+            1 -> HandSide.RIGHT to checkNotNull(rightRoot)
             else -> null
         }
     }
@@ -890,18 +917,52 @@ internal class GenesisSceneController(
 
     private fun refreshNextRemotePromoteAtMs() {
         var earliest = Long.MAX_VALUE
+        var watchSide: HandSide? = null
+        var watchX = 0f
+        var watchY = 0f
+        var watchZ = 0f
         for (p in pointers.values) {
             if (!p.active && p.sawPinch && p.kind.remote && isRemoteHoldEligible(p.target)) {
                 val at = p.pinchStartMs + REMOTE_HOLD_PROMOTE_MS
                 if (at < earliest) earliest = at
+                if (watchSide == null && p.downHandSide != null && p.downHandRoot != null) {
+                    watchSide = p.downHandSide
+                    watchX = p.downHandRoot!!.x
+                    watchY = p.downHandRoot!!.y
+                    watchZ = p.downHandRoot!!.z
+                }
             }
         }
         nextRemotePromoteAtMs = earliest
+        watchHandSide = watchSide
+        watchHandDownX = watchX
+        watchHandDownY = watchY
+        watchHandDownZ = watchZ
+    }
+
+    // Zero-allocation primitive check used in frame(dt) while a remote pinch is pending.
+    private fun watchHandPulled(): Boolean {
+        val side = watchHandSide ?: return false
+        val state = latestHands ?: return false
+        val hand = (if (side == HandSide.LEFT) state.leftPos else state.rightPos) ?: return false
+        val head = latestRawHeadPos ?: return false
+        val rx = hand.x - head.x
+        val ry = hand.y - head.y
+        val rz = hand.z - head.z
+        val c = cos(rootYawRad)
+        val s = sin(rootYawRad)
+        val liveX = c * rx - s * rz
+        val liveY = REFERENCE_EYE_Y + ry
+        val liveZ = s * rx + c * rz
+        val dx = liveX - watchHandDownX
+        val dy = liveY - watchHandDownY
+        val dz = liveZ - watchHandDownZ
+        return dx * dx + dy * dy + dz * dz >= REMOTE_HAND_PULL_SLOP * REMOTE_HAND_PULL_SLOP
     }
 
     private fun releaseCooldownUntil(entityId: Long): Long = releaseCooldowns[entityId] ?: 0L
 
-    /** Unified pointer stream: Poke guard, Poke<->DirectPinch transitions, tap, 240ms Gaze-Hold pull, dual-hand grab, and orphan cleanup. */
+    /** Unified pointer stream: Poke guard, Poke<->DirectPinch transitions, tap, instant hand-pull / 160ms Gaze-Hold pull, dual-hand grab, and orphan cleanup. */
     fun onPointerEvent(events: List<SpatialPointerInfo>): Boolean {
         if (closed || store.snapshot.isDemoSession || owner is Scaling || owner is Commit) return false
         val nowMs = SystemClock.uptimeMillis()
@@ -919,7 +980,14 @@ internal class GenesisSceneController(
                 val down = Vec3(p.x, p.y, p.z)
                 if (down.finite()) {
                     val sawPinch = event.kind != InteractionKind.Poke
-                    pointers[id] = PendingPointer(id, target, down, event.kind, sawPinch, if (sawPinch) nowMs else 0L)
+                    val downHand = if (sawPinch && event.kind.remote) {
+                        selectHandForGaze(excluded = null, orbRootX = targetRootX(target))
+                    } else null
+                    pointers[id] = PendingPointer(
+                        id, target, down, event.kind, sawPinch,
+                        if (sawPinch) nowMs else 0L,
+                        downHand?.first, downHand?.second,
+                    )
                 }
                 if (event.isDownEvent()) continue
             }
@@ -940,6 +1008,8 @@ internal class GenesisSceneController(
                     pointer.down = pos
                     pointer.last = pos
                     pointer.pinchStartMs = 0L
+                    pointer.downHandSide = null
+                    pointer.downHandRoot = null
                     consumed = true
                     releasePointer(pointer.pointerId, cancel = false, nowMs = nowMs)
                 } else {
@@ -958,6 +1028,8 @@ internal class GenesisSceneController(
                     pointer.down = pos
                     pointer.last = pos
                     pointer.pinchStartMs = 0L
+                    pointer.downHandSide = null
+                    pointer.downHandRoot = null
                 }
                 continue
             }
@@ -968,6 +1040,11 @@ internal class GenesisSceneController(
                 pointer.down = pos
                 pointer.last = pos
                 pointer.pinchStartMs = nowMs
+                val downHand = if (event.kind.remote) {
+                    selectHandForGaze(excluded = null, orbRootX = targetRootX(pointer.target))
+                } else null
+                pointer.downHandSide = downHand?.first
+                pointer.downHandRoot = downHand?.second
                 continue
             }
             // world.core is tap-only here so two-hand detectSpatialScaleGesture remains uncontested.
@@ -980,23 +1057,33 @@ internal class GenesisSceneController(
                 pointer.last = pos
                 continue
             }
-            // Stationary Gaze-Hold auto-promotion (240 ms) on carousel orbs/emitters without needing 18 mm gaze jerk.
-            if (!pointer.active && shouldAutoPromoteRemoteHold(
+            // Instant 1.4 cm tracked hand-pull OR 160 ms stationary Gaze-Hold promotion on orbs/emitters.
+            if (!pointer.active && pointer.kind.remote && isRemoteHoldEligible(pointer.target)) {
+                if (pointer.downHandRoot == null) {
+                    val found = selectHandForGaze(excluded = null, orbRootX = targetRootX(pointer.target))
+                    if (found != null) {
+                        pointer.downHandSide = found.first
+                        pointer.downHandRoot = found.second
+                    }
+                }
+                val handPulled = crossesRemoteHandPull(pointer.downHandRoot, liveHandRoot(pointer.downHandSide))
+                val holdReady = shouldAutoPromoteRemoteHold(
                     active = false,
                     sawPinch = pointer.sawPinch,
-                    remote = pointer.kind.remote,
-                    holdTargetEligible = isRemoteHoldEligible(pointer.target),
+                    remote = true,
+                    holdTargetEligible = true,
                     heldMs = nowMs - pointer.pinchStartMs,
                 )
-            ) {
-                pointer.last = pos
-                if (!promote(pointer)) {
-                    pointers.remove(id)
-                } else {
-                    pointer.active = true
-                    consumed = true
+                if (handPulled || holdReady) {
+                    pointer.last = pos
+                    if (!promote(pointer)) {
+                        pointers.remove(id)
+                    } else {
+                        pointer.active = true
+                        consumed = true
+                    }
+                    continue
                 }
-                continue
             }
             // Include the initial displacement on promotion so a short drag immediately responds.
             val from = if (pointer.active) pointer.last else pointer.down
@@ -1090,7 +1177,7 @@ internal class GenesisSceneController(
             val picked = hit(target) ?: takeFromEmitter(target) ?: return@acquire null
             if (pointer.kind.remote) {
                 val startRoot = desk.position.vec() + picked.node.position.vec() * deskScale
-                val tracked = selectHandForGaze(otherHandSide)
+                val tracked = selectHandForGaze(otherHandSide, startRoot.x)
                 val resolved = resolveGazeHandTarget(tracked?.second, startRoot, desk.position.y)
                 HandGrab(
                     pointerId = pointer.pointerId,
@@ -1136,7 +1223,7 @@ internal class GenesisSceneController(
                 var live = liveHandRoot(grab.handSide)
                 // Lock handSide once assigned: never switch to the opposite hand mid-grab if camera loses view briefly.
                 if (grab.handSide == null) {
-                    val found = selectHandForGaze(other?.handSide)
+                    val found = selectHandForGaze(other?.handSide, orbRoot(grab).x)
                     if (found != null) {
                         grab.handSide = found.first
                         live = found.second
@@ -1144,9 +1231,21 @@ internal class GenesisSceneController(
                 }
                 gaze.step(orbRoot(grab), live, dt, desk.position.y)
             } else null
-            if (delta == null && !deskChanged) return false
-            moveOrb(grab, delta ?: ZERO_VEC)
-            return true
+            val moved = if (delta != null || deskChanged) {
+                moveOrb(grab, delta ?: ZERO_VEC)
+                true
+            } else false
+            val p = grab.body.node.position
+            val overMouth = isOverRecycleMouth(p.x, p.y, p.z)
+            val gazeSettled = gaze == null || gaze.isSettled
+            val wasArmed = isRecycleArmed(grab.recycleDwellSec, overMouth = true, gazeSettled = true)
+            if (overMouth && gazeSettled && input.partner == null && !input.world) {
+                grab.recycleDwellSec += dt
+            } else {
+                grab.recycleDwellSec = 0f
+            }
+            val nowArmed = isRecycleArmed(grab.recycleDwellSec, overMouth, gazeSettled)
+            return moved || (wasArmed != nowArmed)
         }
         val movedFirst = advance(input.hands.first, input.hands.second)
         val movedSecond = advance(input.hands.second, input.hands.first)
@@ -1154,8 +1253,10 @@ internal class GenesisSceneController(
     }
 
     private fun preview(input: MultiGrab) {
-        val first = input.hands.first?.body ?: return
-        val second = input.hands.second?.body
+        val firstGrab = input.hands.first ?: return
+        val secondGrab = input.hands.second
+        val first = firstGrab.body
+        val second = secondGrab?.body
         val p = first.node.position
         var nearest: OrbBody? = null
         var best = MAGNET
@@ -1182,21 +1283,30 @@ internal class GenesisSceneController(
         }
         input.partner = nearest
         input.strong = strong
+        // Strict priority: magnet combine -> world injection -> dwell-armed recycle disposal.
+        input.world = second == null && nearest == null && distance(p, CORE) < INJECT
         val recycleBody = when {
-            nearest != null -> null
-            distance(p, RECYCLE_BIN_LOCAL) <= RECYCLE_CAPTURE_RADIUS -> first
-            second != null && distance(second.node.position, RECYCLE_BIN_LOCAL) <= RECYCLE_CAPTURE_RADIUS -> second
+            nearest != null || input.world -> null
+            isRecycleArmed(
+                firstGrab.recycleDwellSec,
+                isOverRecycleMouth(p.x, p.y, p.z),
+                firstGrab.gazePull?.isSettled ?: true,
+            ) -> first
+            secondGrab != null && second != null && isRecycleArmed(
+                secondGrab.recycleDwellSec,
+                isOverRecycleMouth(second.node.position.x, second.node.position.y, second.node.position.z),
+                secondGrab.gazePull?.isSettled ?: true,
+            ) -> second
             else -> null
         }
         input.recycleBody = recycleBody
-        input.world = second == null && nearest == null && recycleBody == null && distance(p, CORE) < INJECT
         effects.preview(p, nearest?.node?.position, input.world, strong)
         ui.interaction = when {
-            recycleBody != null -> "松手回收 · ${name(recycleBody)}"
             second != null && nearest != null -> "两手靠近合成 · ${name(first)} + ${name(nearest)}"
-            second != null -> "两手靠近合成"
             nearest != null -> "松手合成 · ${name(first)} + ${name(nearest)}"
             input.world -> "松手投入微缩世界"
+            recycleBody != null -> "松手回收 · ${name(recycleBody)}"
+            second != null -> "两手靠近合成"
             else -> "靠近另一颗球合成，或靠近世界核心"
         }
     }
@@ -1210,23 +1320,33 @@ internal class GenesisSceneController(
             return
         }
         if (input !is MultiGrab) return
-        val released = input.hands.release(id)?.body ?: return
+        val releasedGrab = input.hands.release(id) ?: return
+        val released = releasedGrab.body
         releaseCooldowns[released.node.entity.id] = nowMs + RELEASE_COOLDOWN_MS
         suppressTapUntil = nowMs + RELEASE_COOLDOWN_MS
         val other = input.hands.first?.body
-        if (!cancel && distance(released.node.position, RECYCLE_BIN_LOCAL) <= RECYCLE_CAPTURE_RADIUS) {
+        // Strict priority: 1) two-hand fuse -> 2) single-hand magnet combine -> 3) world injection -> 4) dwell-confirmed recycle -> 5) return home.
+        if (!cancel && other != null) {
+            val d = distance(released.node.position, other.node.position)
+            if (pairAction(d, releasing = true) == PairAction.FUSE) return fly(released, other, dragged = true)
+        } else if (!cancel && input.partner != null) {
+            return fly(released, input.partner, dragged = true)
+        } else if (!cancel && input.world) {
+            return fly(released, null, dragged = true)
+        }
+        val rp = released.node.position
+        if (!cancel && isRecycleArmed(
+                dwellSec = releasedGrab.recycleDwellSec,
+                overMouth = isOverRecycleMouth(rp.x, rp.y, rp.z),
+                gazeSettled = releasedGrab.gazePull?.isSettled ?: true,
+            )
+        ) {
             effects.combine(RECYCLE_BIN_LOCAL, first = false, tier = BurstTier.SUBTLE, primaryRgb = VIOLET, accentRgb = AQUA)
             audio.play(Cue.SELECT, RECYCLE_BIN_LOCAL.x)
             carouselTimer = -4.5f
             store.removeOrb(released.orb.instanceId)
             if (other == null) finishPointerDrag() else (owner as? MultiGrab)?.let { preview(it) }
             return
-        }
-        if (!cancel && other != null) {
-            val d = distance(released.node.position, other.node.position)
-            if (pairAction(d, releasing = true) == PairAction.FUSE) return fly(released, other, dragged = true)
-        } else if (!cancel && (input.world || input.partner != null)) {
-            return fly(released, input.partner, dragged = true)
         }
         released.returnHome(slotOrbitPosition(released.orb.slotIndex))
         if (other == null) finishPointerDrag() else preview(input)
@@ -1241,6 +1361,7 @@ internal class GenesisSceneController(
     fun cancelPointerDrags() {
         pointers.clear()
         nextRemotePromoteAtMs = Long.MAX_VALUE
+        watchHandSide = null
         if (closed) return
         val input = owner
         if (input is MultiGrab) {
@@ -1277,6 +1398,7 @@ internal class GenesisSceneController(
     ) {
         pointers.clear()
         nextRemotePromoteAtMs = Long.MAX_VALUE
+        watchHandSide = null
         effects.clearPreview()
         first.returning = null
         second?.returning = null
@@ -1316,10 +1438,17 @@ internal class GenesisSceneController(
         if (closed || owner !== Idle || pointers.isNotEmpty() || state.isDemoSession || state.showFinale) {
             return@Runnable
         }
+        val nowMs = SystemClock.uptimeMillis()
         val locked = HashSet<String>(ORB_LIMIT)
         selection?.orb?.instanceId?.let { locked.add(it) }
         for (body in bodies) {
             if (body != null && body.returning != null) locked.add(body.orb.instanceId)
+        }
+        val protIter = protectedOrbUntilMs.entries.iterator()
+        while (protIter.hasNext()) {
+            val entry = protIter.next()
+            if (entry.value <= nowMs) protIter.remove()
+            else locked.add(entry.key)
         }
         store.cycleCarouselOrbs(
             lockedInstanceIds = locked,
@@ -1335,14 +1464,17 @@ internal class GenesisSceneController(
         val nowMs = SystemClock.uptimeMillis()
         pendingPromotes.clear()
         for (p in pointers.values) {
-            if (shouldAutoPromoteRemoteHold(
-                    active = p.active,
-                    sawPinch = p.sawPinch,
-                    remote = p.kind.remote,
-                    holdTargetEligible = isRemoteHoldEligible(p.target),
-                    heldMs = nowMs - p.pinchStartMs,
-                ) && !isInReleaseCooldown(nowMs, releaseCooldownUntil(p.target.id))
-            ) {
+            if (p.active || !p.sawPinch || !p.kind.remote || !isRemoteHoldEligible(p.target)) continue
+            if (isInReleaseCooldown(nowMs, releaseCooldownUntil(p.target.id))) continue
+            val pulled = crossesRemoteHandPull(p.downHandRoot, liveHandRoot(p.downHandSide))
+            val held = shouldAutoPromoteRemoteHold(
+                active = false,
+                sawPinch = true,
+                remote = true,
+                holdTargetEligible = true,
+                heldMs = nowMs - p.pinchStartMs,
+            )
+            if (pulled || held) {
                 pendingPromotes.add(p)
             }
         }
@@ -1450,8 +1582,9 @@ internal class GenesisSceneController(
             alignedUntil = 0f
             if (ui.interaction == ALIGNED) ui.interaction = null
         }
-        if (nextRemotePromoteAtMs != Long.MAX_VALUE && !remoteHoldPromoteQueued &&
-            (owner === Idle || owner is MultiGrab) && SystemClock.uptimeMillis() >= nextRemotePromoteAtMs
+        if (!remoteHoldPromoteQueued && (owner === Idle || owner is MultiGrab) &&
+            ((nextRemotePromoteAtMs != Long.MAX_VALUE && SystemClock.uptimeMillis() >= nextRemotePromoteAtMs) ||
+                watchHandPulled())
         ) {
             remoteHoldPromoteQueued = true
             handler.post(remoteHoldPromoteRunnable)
@@ -1549,7 +1682,9 @@ internal class GenesisSceneController(
         pointers.clear()
         orphanIds.clear()
         pendingPromotes.clear()
+        protectedOrbUntilMs.clear()
         nextRemotePromoteAtMs = Long.MAX_VALUE
+        watchHandSide = null
         releaseCooldowns.clear()
         unsubscribe?.invoke()
         unsubscribe = null

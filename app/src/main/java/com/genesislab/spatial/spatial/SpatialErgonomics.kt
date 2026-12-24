@@ -34,8 +34,12 @@ internal const val CAPTION_GAP = 0.012f
 internal const val CAROUSEL_RADIUS = 0.395f
 internal const val CAROUSEL_Y = 0.118f
 internal const val CAROUSEL_TRACK_Y = 0.072f
-internal const val RECYCLE_CAPTURE_RADIUS = 0.13f
-internal val RECYCLE_BIN_LOCAL_VEC = Vec3(0.49f, 0.058f, 0.16f)
+internal const val RECYCLE_MOUTH_RADIUS = 0.105f
+internal const val RECYCLE_MOUTH_MIN_DY = -0.04f
+internal const val RECYCLE_MOUTH_MAX_DY = 0.13f
+internal const val RECYCLE_ARM_DWELL_SECONDS = 0.22f
+internal val RECYCLE_BIN_LOCAL_VEC = Vec3(0.62f, -0.08f, 0.18f)
+internal const val PINCH_SCORE_DIFF_THRESHOLD = 0.15f
 internal const val SOLID_DISC_RADIUS = 0.36f
 internal const val ORB_MIN_LOCAL_Y_OUTSIDE = -0.06f
 internal const val ORB_MIN_LOCAL_Y_DISC = 0.042f
@@ -79,8 +83,9 @@ internal fun validRawHeadPose(
 
 internal fun validHeadPose(
     x: Float, y: Float, z: Float, qx: Float, qy: Float, qz: Float, qw: Float,
-): Boolean = x.isFinite() && y.isFinite() && z.isFinite() && (x != 0f || y != 0f || z != 0f) &&
-    y in 0.45f..2.30f && qx.isFinite() && qy.isFinite() && qz.isFinite() && qw.isFinite()
+): Boolean = x.isFinite() && y.isFinite() && z.isFinite() &&
+    qx.isFinite() && qy.isFinite() && qz.isFinite() && qw.isFinite() &&
+    y in -2.5f..3.0f && ((x != 0f || y != 0f || z != 0f) || (qx != 0f || qy != 0f || qz != 0f))
 
 internal fun validateAndAnchorHeadPose(
     position: Vec3, qx: Float, qy: Float, qz: Float, qw: Float, received: Boolean, forward: Vec3,
@@ -173,6 +178,37 @@ internal fun carouselSlotLocal(slot: Int, angleRad: Float = 0f): Vec3 {
     return Vec3(CAROUSEL_RADIUS * sin(a), CAROUSEL_Y, CAROUSEL_RADIUS * cos(a))
 }
 
+internal fun isOverRecycleMouth(x: Float, y: Float, z: Float): Boolean {
+    val dy = y - RECYCLE_BIN_LOCAL_VEC.y
+    if (dy !in RECYCLE_MOUTH_MIN_DY..RECYCLE_MOUTH_MAX_DY) return false
+    return hypot(x - RECYCLE_BIN_LOCAL_VEC.x, z - RECYCLE_BIN_LOCAL_VEC.z) <= RECYCLE_MOUTH_RADIUS
+}
+
+internal fun isOverRecycleMouth(orbLocal: Vec3): Boolean =
+    isOverRecycleMouth(orbLocal.x, orbLocal.y, orbLocal.z)
+
+internal fun isRecycleArmed(dwellSec: Float, overMouth: Boolean, gazeSettled: Boolean): Boolean =
+    overMouth && gazeSettled && dwellSec >= RECYCLE_ARM_DWELL_SECONDS
+
+/** Returns -1 for LEFT, +1 for RIGHT, 0 for NONE. Uses >= 0.15 pinch differential, else orb's side. */
+internal fun chooseGazeHandSide(
+    leftPinch: Float,
+    leftValid: Boolean,
+    rightPinch: Float,
+    rightValid: Boolean,
+    orbRootX: Float,
+): Int = when {
+    leftValid && rightValid -> when {
+        leftPinch - rightPinch >= PINCH_SCORE_DIFF_THRESHOLD -> -1
+        rightPinch - leftPinch >= PINCH_SCORE_DIFF_THRESHOLD -> 1
+        orbRootX < 0f -> -1
+        else -> 1
+    }
+    rightValid -> 1
+    leftValid -> -1
+    else -> 0
+}
+
 /**
  * Clamp a dragged orb in desk-local metres with a hard workbench elevation floor so no orb can
  * ever drop to the floor: local.y >= 0.042 m over the solid micro-world island/rim disc
@@ -208,22 +244,24 @@ internal data class GazeHandTarget(val target: Vec3, val fromTrackedHand: Boolea
 internal fun isValidTrackedHandRoot(handRoot: Vec3?): Boolean {
     if (handRoot == null || !handRoot.finite()) return false
     if (handRoot.x == 0f && handRoot.y == 0f && handRoot.z == 0f) return false
-    if (handRoot.z !in -0.98f..-0.16f) return false
-    if (handRoot.y !in (EYE_LOCAL.y - 0.80f)..(EYE_LOCAL.y + 0.22f)) return false
-    if (abs(handRoot.x) > 0.72f) return false
-    return (handRoot - EYE_LOCAL).length() >= 0.18f
+    if (handRoot.z !in -1.05f..0.05f) return false
+    if (handRoot.y !in (EYE_LOCAL.y - 0.85f)..(EYE_LOCAL.y + 0.25f)) return false
+    if (abs(handRoot.x) > 0.80f) return false
+    val distToEye = (handRoot - EYE_LOCAL).length()
+    return distToEye in 0.16f..1.10f
 }
 
 /**
  * Present a gaze-pulled orb ~15 cm horizontally ahead of the pinching fingers (XZ plane only,
- * NEVER projecting downward along lap pitch) and clamp elevation into the comfortable
- * workbench-to-chest sightline band (>= deskY - 0.04 m) so seated lap pinches stay above the rim.
+ * NEVER projecting downward along lap pitch or backward from armrest hands) and clamp elevation
+ * into the comfortable workbench-to-chest sightline band (>= deskY - 0.04 m).
  */
 internal fun presentInFrontOfHand(handRoot: Vec3, deskY: Float = BASE_DESK_Y): Vec3 {
-    val flatLen = hypot(handRoot.x, handRoot.z)
-    val flatForward = if (flatLen > 0.001f) Vec3(handRoot.x / flatLen, 0f, handRoot.z / flatLen) else Vec3(0f, 0f, -1f)
+    val forwardZ = minOf(handRoot.z, -0.25f)
+    val flatLen = hypot(handRoot.x, forwardZ)
+    val flatForward = if (flatLen > 0.001f) Vec3(handRoot.x / flatLen, 0f, forwardZ / flatLen) else Vec3(0f, 0f, -1f)
     var rawX = handRoot.x + flatForward.x * GAZE_HAND_FORWARD_OFFSET
-    var rawZ = handRoot.z + flatForward.z * GAZE_HAND_FORWARD_OFFSET
+    var rawZ = minOf(handRoot.z + flatForward.z * GAZE_HAND_FORWARD_OFFSET, -0.28f)
     val horizDist = hypot(rawX, rawZ)
     if (horizDist < 0.001f) {
         rawX = 0f

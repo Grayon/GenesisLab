@@ -43,22 +43,29 @@ class SpatialErgonomicsTest {
         close(0f, validateAndAnchorHeadPose(EYE_LOCAL, vertical, 0f, 0f, vertical, true, Vec3(0f, 1f, 0f)).yawRad)
     }
 
-    @Test fun missingUntrustedAndInvalidSamplesKeepEmulatorOrigin() {
+    @Test fun missingUntrustedAndInvalidSamplesKeepEmulatorOriginWhileAcceptingEyeOriginHeadsets() {
         close(origin, FALLBACK_ANCHOR.rootPosition)
         close(0f, FALLBACK_ANCHOR.yawRad)
         assertSame(FALLBACK_ANCHOR, validateAndAnchorHeadPose(Vec3(1f, 1f, 1f), 0f, 0f, 0f, 1f, false, forward))
-        for (invalid in listOf(origin, Vec3(0f, 0.449f, 0f), Vec3(0f, 2.301f, 0f),
+        // Default uninitialized (0,0,0) + identity (0,0,0,1) emulator placeholder is rejected.
+        assertSame(FALLBACK_ANCHOR, validateAndAnchorHeadPose(origin, 0f, 0f, 0f, 1f, true, forward))
+        for (invalid in listOf(Vec3(0f, -2.501f, 0f), Vec3(0f, 3.001f, 0f),
             Vec3(Float.NaN, 1f, 0f), Vec3(0f, Float.NaN, 0f), Vec3(0f, 1f, Float.POSITIVE_INFINITY))) {
-            assertSame(FALLBACK_ANCHOR, validateAndAnchorHeadPose(invalid, 0f, 1f, 0f, 0f, true, forward))
+            assertSame(FALLBACK_ANCHOR, validateAndAnchorHeadPose(invalid, 0f, 0f, 0f, 1f, true, forward))
         }
         for (i in 0..3) {
             val q = floatArrayOf(0f, 0f, 0f, 1f)
             q[i] = Float.NaN
             assertSame(FALLBACK_ANCHOR, validateAndAnchorHeadPose(EYE_LOCAL, q[0], q[1], q[2], q[3], true, forward))
         }
-        for (height in listOf(0.45f, 2.30f)) {
-            assertTrue(validHeadPose(0f, height, 0f, 0f, 0f, 0f, 1f))
+        // Eye-origin headsets (head.y ~ 0m or negative seated offset, or origin with non-identity rotation) anchor cleanly!
+        for (height in listOf(-2.5f, -0.35f, 0.02f, 1.10f, 3.0f)) {
+            assertTrue("Expected validHeadPose for y=$height", validHeadPose(0f, height, 0f, 0f, 0f, 0f, 1f))
+            val anchored = validateAndAnchorHeadPose(Vec3(0f, height, 0f), 0f, 0f, 0f, 1f, true, forward)
+            close(height - 0.280f, anchored.rootPosition.y + BASE_DESK_Y)
         }
+        assertTrue(validHeadPose(0f, 0f, 0f, 0f, 0.1f, 0f, 0.995f))
+        assertFalse(validHeadPose(0f, 0f, 0f, 0f, 0f, 0f, 1f))
     }
 
     @Test fun inverseYawConvertsStageMotionToRootBeforeDeskScaling() {
@@ -282,18 +289,25 @@ class SpatialErgonomicsTest {
         assertTrue(sqrt(closePresented.x * closePresented.x + closePresented.z * closePresented.z) >= 0.3999f)
         assertTrue(closePresented.z <= -0.28f + 0.0001f)
 
-        // Null / zero / behind-user / too-close-to-eye / too-far / out-of-cone hands all fall back safely.
+        // Armrest hand slightly behind/beside head (z = +0.02, y = 1.05) is accepted and projects FORWARD (-Z), never behind user!
+        val armrestHand = Vec3(0.32f, 1.05f, 0.02f)
+        assertTrue(isValidTrackedHandRoot(armrestHand))
+        val armrestPresented = presentInFrontOfHand(armrestHand, desk.y)
+        assertTrue("Armrest hand must project forward z <= -0.28f, got ${armrestPresented.z}", armrestPresented.z <= -0.28f + 0.0001f)
+        assertTrue("Armrest hand must stay at tabletop sightline >= 1.33f, got ${armrestPresented.y}", armrestPresented.y >= desk.y - 0.04f - 0.0001f)
+
+        // Null / zero / too-far-behind / too-close-to-eye / too-far / out-of-cone hands all fall back safely.
         val invalidHands = listOf(
             null,
             origin,
             Vec3(0f, REFERENCE_EYE_Y, 0f),        // EYE_LOCAL
-            Vec3(0f, 1.40f, 0.10f),               // behind user (+Z)
-            Vec3(0f, 1.40f, -0.15f),              // z > -0.16f
-            Vec3(0f, 1.63f, -0.17f),              // distance to EYE_LOCAL < 0.18m
-            Vec3(0f, 1.40f, -0.99f),              // z < -0.98f
-            Vec3(0.75f, 1.40f, -0.45f),           // |x| > 0.72f
-            Vec3(0f, 0.80f, -0.45f),              // y < EYE_LOCAL.y - 0.80f
-            Vec3(0f, 1.90f, -0.45f),              // y > EYE_LOCAL.y + 0.22f
+            Vec3(0f, 1.40f, 0.10f),               // behind user (z > +0.05f)
+            Vec3(0f, 1.63f, -0.15f),              // distance to EYE_LOCAL < 0.16m
+            Vec3(0f, 1.40f, -1.06f),              // z < -1.05f
+            Vec3(0.82f, 1.40f, -0.45f),           // |x| > 0.80f
+            Vec3(0f, 0.78f, -0.45f),              // y < EYE_LOCAL.y - 0.85f
+            Vec3(0f, 1.92f, -0.45f),              // y > EYE_LOCAL.y + 0.25f
+            Vec3(0.75f, 0.95f, -0.95f),           // distToEye > 1.10m
             Vec3(Float.NaN, 1.40f, -0.45f),
         )
         for (bad in invalidHands) {
@@ -304,6 +318,14 @@ class SpatialErgonomicsTest {
             assertTrue(fb.target.y >= desk.y - 0.04f)
             assertTrue((fb.target - EYE_LOCAL).length() >= 0.36f)
         }
+
+        // Pinch-score disambiguation: >= 0.15 differential wins; near-tie (< 0.15) prefers orb's side.
+        assertEquals(-1, chooseGazeHandSide(0.88f, true, 0.65f, true, orbRootX = 0.25f))
+        assertEquals(1, chooseGazeHandSide(0.60f, true, 0.82f, true, orbRootX = -0.25f))
+        assertEquals(-1, chooseGazeHandSide(0.76f, true, 0.70f, true, orbRootX = -0.20f))
+        assertEquals(1, chooseGazeHandSide(0.76f, true, 0.70f, true, orbRootX = 0.20f))
+        assertEquals(1, chooseGazeHandSide(0.90f, false, 0.60f, true, orbRootX = -0.20f))
+        assertEquals(0, chooseGazeHandSide(0.90f, false, 0.90f, false, orbRootX = 0f))
     }
 
     @Test fun gazePullMotionReelsToInFrontOfHandThenFollowsWithComfortableHorizontalGain() {
@@ -375,19 +397,26 @@ class SpatialErgonomicsTest {
         assertTrue(capped.length() <= REMOTE_RAY_MAX_STEP + 0.0001f)
     }
 
-    @Test fun stationaryRemoteHoldAutoPromotesAt240MsWhileQuickGazeTapStaysTap() {
-        // Quick gaze tap (< 240 ms) does not auto-promote and triggers tap on release.
-        assertFalse(shouldAutoPromoteRemoteHold(active = false, sawPinch = true, remote = true, holdTargetEligible = true, heldMs = 239L))
-        assertTrue(isTapRelease(active = false, sawPinch = true, durationMs = 180L, remote = true))
+    @Test fun instantHandPullAnd160MsStationaryHoldPromoteWhileQuickGazeTapStaysTap() {
+        // Quick gaze tap (< 160 ms) does not auto-promote and triggers tap on release (<= 180 ms).
+        assertFalse(shouldAutoPromoteRemoteHold(active = false, sawPinch = true, remote = true, holdTargetEligible = true, heldMs = 159L))
+        assertTrue(isTapRelease(active = false, sawPinch = true, durationMs = 140L, remote = true))
         assertTrue(isTapRelease(active = false, sawPinch = true, durationMs = REMOTE_TAP_MAX_DURATION_MS, remote = true))
         assertFalse(isTapRelease(active = false, sawPinch = true, durationMs = REMOTE_TAP_MAX_DURATION_MS + 1L, remote = true))
 
-        // Stationary remote hold >= 240 ms on orb/emitter auto-promotes; never on world.core/moveHandle or DirectPinch.
+        // Stationary remote hold >= 160 ms on orb/emitter auto-promotes; never on world.core/moveHandle or DirectPinch.
         assertTrue(shouldAutoPromoteRemoteHold(active = false, sawPinch = true, remote = true, holdTargetEligible = true, heldMs = REMOTE_HOLD_PROMOTE_MS))
         assertFalse(shouldAutoPromoteRemoteHold(active = false, sawPinch = true, remote = true, holdTargetEligible = false, heldMs = 300L))
         assertFalse(shouldAutoPromoteRemoteHold(active = false, sawPinch = true, remote = false, holdTargetEligible = true, heldMs = 300L))
         assertFalse(shouldAutoPromoteRemoteHold(active = false, sawPinch = false, remote = true, holdTargetEligible = true, heldMs = 300L))
         assertFalse(shouldAutoPromoteRemoteHold(active = true, sawPinch = true, remote = true, holdTargetEligible = true, heldMs = 300L))
+
+        // Instant hand-pull promotion triggers immediately when tracked hand moves >= 1.4 cm.
+        val downHand = Vec3(0.18f, 1.32f, -0.46f)
+        assertFalse(crossesRemoteHandPull(downHand, downHand + Vec3(0f, 0f, 0.013f)))
+        assertTrue(crossesRemoteHandPull(downHand, downHand + Vec3(0f, 0f, 0.0141f)))
+        assertTrue(crossesRemoteHandPull(downHand, downHand + Vec3(0.010f, 0f, 0.010f)))
+        assertFalse(crossesRemoteHandPull(null, downHand))
     }
 
     @Test fun clampOrbPositionEnforcesWorkbenchFloorOutsideAndOverDiscPlusFaceClearance() {
@@ -423,7 +452,7 @@ class SpatialErgonomicsTest {
         }
     }
 
-    @Test fun carouselGeometryAndRecycleVortexClearanceAndViewportFit() {
+    @Test fun carouselGeometryAndRecycleVortexClearanceDwellAndViewportFit() {
         // 8 evenly spaced slots at CAROUSEL_RADIUS = 0.395 m: adjacent chord > 0.28 m > MAGNET (0.13 m).
         close(0.395f, CAROUSEL_RADIUS)
         val slots = List(8) { carouselSlotLocal(it, 0f) }
@@ -434,18 +463,31 @@ class SpatialErgonomicsTest {
             assertTrue("Adjacent carousel chord $chord must exceed 0.28 m", chord > 0.28f)
             assertTrue("Adjacent carousel chord $chord must exceed MAGNET", chord > MAGNET)
             close(CAROUSEL_Y, a.y)
-            // Never accidentally enters recycle capture radius while orbiting.
+            // Recycle vortex has > 26 cm 3D clearance from every carousel slot!
             val distToBin = (a - RECYCLE_BIN_LOCAL_VEC).length()
-            assertTrue("Carousel slot $i too close to recycle bin: $distToBin", distToBin > RECYCLE_CAPTURE_RADIUS)
+            assertTrue("Carousel slot $i must clear recycle bin by > 26 cm, got $distToBin", distToBin > 0.26f)
+            assertFalse("Orbiting slot $i must never enter recycle mouth", isOverRecycleMouth(a))
         }
+        // Cylindrical mouth check: passing overhead at carousel height (y = 0.118m) NEVER captures,
+        // while holding right over the vortex mouth (y = -0.06m, desktop floor) captures and requires 0.22s dwell + settled gaze.
+        assertFalse(isOverRecycleMouth(Vec3(RECYCLE_BIN_LOCAL_VEC.x, CAROUSEL_Y, RECYCLE_BIN_LOCAL_VEC.z)))
+        val overMouth = Vec3(RECYCLE_BIN_LOCAL_VEC.x, ORB_MIN_LOCAL_Y_OUTSIDE, RECYCLE_BIN_LOCAL_VEC.z)
+        assertTrue(isOverRecycleMouth(overMouth))
+        assertFalse(isOverRecycleMouth(Vec3(RECYCLE_BIN_LOCAL_VEC.x + RECYCLE_MOUTH_RADIUS + 0.01f, ORB_MIN_LOCAL_Y_OUTSIDE, RECYCLE_BIN_LOCAL_VEC.z)))
+        assertFalse(isRecycleArmed(0.21f, overMouth = true, gazeSettled = true))
+        assertFalse(isRecycleArmed(0.30f, overMouth = true, gazeSettled = false))
+        assertFalse(isRecycleArmed(0.30f, overMouth = false, gazeSettled = true))
+        assertTrue(isRecycleArmed(RECYCLE_ARM_DWELL_SECONDS, overMouth = true, gazeSettled = true))
+
         // Front carousel orb stays well above workbench_move_handle and inside SLOT_FRONT eye-clearance envelope.
         assertTrue(CAROUSEL_RADIUS < SLOT_FRONT)
         assertTrue(CAROUSEL_Y - HANDLE_Y >= 0.12f)
 
         // Recycle vortex clears both moveHandle and fits comfortably inside the 1920x1080 forward viewport.
         val handleVec = Vec3(0f, HANDLE_Y, HANDLE_Z)
-        assertTrue((RECYCLE_BIN_LOCAL_VEC - handleVec).length() > 0.40f)
+        assertTrue((RECYCLE_BIN_LOCAL_VEC - handleVec).length() > 0.55f)
         val binRoot = desk + RECYCLE_BIN_LOCAL_VEC * BASE_SCALE
+        assertTrue("Recycle bin root.x ${binRoot.x} must stay inside ORB_MAX_ROOT_X", binRoot.x < ORB_MAX_ROOT_X)
         val binDownSlope = slope(binRoot.y, binRoot.z)
         val binRightSlope = (binRoot.x + 0.078f * BASE_SCALE) / -binRoot.z
         val horizontalLimit = 0.455f * 1920f / 1080f

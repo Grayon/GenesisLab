@@ -5,14 +5,21 @@ internal const val STRONG = 0.085f
 private const val CONTACT = 0.068f
 internal const val DIRECT_GRAB_SLOP = 0.016f
 internal const val REMOTE_GRAB_SLOP = 0.018f
+internal const val REMOTE_HAND_PULL_SLOP = 0.014f
 internal const val TAP_MAX_DURATION_MS = 340L
-internal const val REMOTE_TAP_MAX_DURATION_MS = 250L
-internal const val REMOTE_HOLD_PROMOTE_MS = 240L
+internal const val REMOTE_TAP_MAX_DURATION_MS = 180L
+internal const val REMOTE_HOLD_PROMOTE_MS = 160L
 internal const val RELEASE_COOLDOWN_MS = 180L
 
 internal fun crossesGrabSlop(displacement: Vec3, remote: Boolean): Boolean {
     val slop = if (remote) REMOTE_GRAB_SLOP else DIRECT_GRAB_SLOP
     return displacement.dot(displacement) > slop * slop
+}
+
+internal fun crossesRemoteHandPull(downHandRoot: Vec3?, liveHandRoot: Vec3?): Boolean {
+    if (downHandRoot == null || liveHandRoot == null || !downHandRoot.finite() || !liveHandRoot.finite()) return false
+    val delta = liveHandRoot - downHandRoot
+    return delta.dot(delta) >= REMOTE_HAND_PULL_SLOP * REMOTE_HAND_PULL_SLOP
 }
 
 internal fun isTapRelease(
