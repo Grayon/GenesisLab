@@ -190,7 +190,7 @@ bash scripts/build-devbox.sh :app:assembleDebug
 
 ### Release 签名与校验
 
-[应用配置](app/build.gradle.kts) 当前为 `versionName = "V1.1.1"`、`versionCode = 4`。Release 保持 `isMinifyEnabled = false`，避免未经验证的压缩规则影响 JNI 和反射。`usdz`、`glb`、`gltf`、`bundle`、`wav`、`ogg` 均列入 `androidResources.noCompress`。
+[应用配置](app/build.gradle.kts) 当前为 `versionName = "V1.1.2"`、`versionCode = 5`。Release 保持 `isMinifyEnabled = false`，避免未经验证的压缩规则影响 JNI 和反射。`usdz`、`glb`、`gltf`、`bundle`、`wav`、`ogg` 均列入 `androidResources.noCompress`。
 
 正式签名需要在执行 Gradle 的登录 Shell 中安全注入以下四项（密钥库请放在 Git 仓库和远端同步目录之外）：
 

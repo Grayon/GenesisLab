@@ -3,11 +3,21 @@ package com.genesislab.spatial.spatial
 internal const val MAGNET = 0.13f
 internal const val STRONG = 0.085f
 private const val CONTACT = 0.068f
+internal const val DIRECT_GRAB_SLOP = 0.016f
+internal const val REMOTE_GRAB_SLOP = 0.018f
+internal const val TAP_MAX_DURATION_MS = 340L
+internal const val RELEASE_COOLDOWN_MS = 180L
 
 internal fun crossesGrabSlop(displacement: Vec3, remote: Boolean): Boolean {
-    val slop = if (remote) 0.010f else 0.014f
+    val slop = if (remote) REMOTE_GRAB_SLOP else DIRECT_GRAB_SLOP
     return displacement.dot(displacement) > slop * slop
 }
+
+internal fun isTapRelease(active: Boolean, sawPinch: Boolean, durationMs: Long): Boolean =
+    !active && sawPinch && durationMs in 1L..TAP_MAX_DURATION_MS
+
+internal fun isInReleaseCooldown(nowMs: Long, cooldownUntilMs: Long): Boolean =
+    nowMs < cooldownUntilMs
 
 /** Index by SDK pointer ID. Cache the two slots on transitions, never iterate a map per frame. */
 internal class GrabHands<H : Any>(private val orbOf: (H) -> Any) {

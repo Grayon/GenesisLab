@@ -76,16 +76,11 @@ fun HomeStage() {
     SpatialView(
         modifier = Modifier.fillMaxSize()
             .pointerInput(ctx, stage) {
-                detectSpatialTapGesture(ctx, targetedToEntity = TargetEntity.any {
-                    stage.controller?.isTarget(it) == true
-                }) { stage.controller?.tap(it.targetEntity) }
-            }
-            .pointerInput(ctx, stage, density, converter) {
                 try {
                     detectSpatialPointerEvent(
                         context = ctx,
-                        targetedToEntity = TargetEntity.any { stage.controller?.isPointerDraggable(it) == true },
-                    ) { pointers -> stage.controller?.onPointerEvent(pointers, ::metres) ?: false }
+                        targetedToEntity = TargetEntity.any { stage.controller?.isInteractiveTarget(it) == true },
+                    ) { pointers -> stage.controller?.onPointerEvent(pointers) ?: false }
                 } finally {
                     stage.controller?.cancelPointerDrags()
                 }

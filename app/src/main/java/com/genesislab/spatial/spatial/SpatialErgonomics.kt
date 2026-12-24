@@ -1,7 +1,9 @@
 package com.genesislab.spatial.spatial
 
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -29,7 +31,11 @@ private const val PANEL_HEIGHT_SLOPE = 0.050f
 private const val GRIP_GAP_SLOPE = 0.002f
 internal const val PANEL_NEAR = 0.20f
 internal const val CAPTION_GAP = 0.012f
-internal const val SUMMON_SECONDS = 0.16f
+internal const val GAZE_FALLBACK_GLIDE_SECONDS = 0.18f
+internal const val GAZE_HAND_REEL_RATE = 12f
+internal const val GAZE_HAND_REEL_MAX_SECONDS = 0.55f
+internal const val GAZE_HAND_ARRIVE_RADIUS = 0.05f
+internal const val GAZE_FALLBACK_Z = -0.48f
 private const val FACE_RADIUS = 0.36f
 
 /** Metres in one coordinate space. These values are created only on pose changes or input. */
@@ -64,11 +70,23 @@ internal fun validateAndAnchorHeadPose(
     return AnchorPose(position, yaw)
 }
 
+/**
+ * Pure-math fallback converting ViewCoordinateSpace.Local pixel-metre deltas into right-handed
+ * stage metres (+X right, +Y up, +Z toward user / -Z away). On device prefer
+ * SpatialViewContent.convertPosition(..., ViewCoordinateSpace.Local, localSpatialCoordinateSpace).
+ */
+internal fun viewPxDeltaToStageMeters(dxMeters: Float, dyMeters: Float, dzMeters: Float): Vec3 =
+    Vec3(dxMeters, -dyMeters, -dzMeters)
+
 internal fun rotateInverseYaw(delta: Vec3, yawRad: Float): Vec3 {
     val c = cos(yawRad)
     val s = sin(yawRad)
     return Vec3(c * delta.x - s * delta.z, delta.y, s * delta.x + c * delta.z)
 }
+
+/** Convert a world/stage-space point into root-local metres (pure JVM equivalent of root.convertPositionFrom). */
+internal fun worldPointToRootLocal(worldPoint: Vec3, anchor: AnchorPose): Vec3 =
+    rotateInverseYaw(worldPoint - anchor.rootPosition, anchor.yawRad)
 
 // Reserve room for the front halo and for the Dock ahead of the grip, even while scale eases.
 internal fun maxDeskOffsetZ(scale: Float): Float {
@@ -106,20 +124,6 @@ internal fun computeDockAndCaptionLayout(
     )
 }
 
-/** Positive axial motion pulls towards the reference eye. Direct input stays one-to-one. */
-internal fun computeGazePullDelta(orbRoot: Vec3, delta: Vec3, remote: Boolean): Vec3 {
-    if (!remote) return delta
-    val toEye = EYE_LOCAL - orbRoot
-    val distance = toEye.length()
-    if (distance <= 0.00001f) return delta
-    val ray = toEye * (1f / distance)
-    val axial = delta.dot(ray)
-    val pull = if (axial > 0f && distance > 0.46f) {
-        minOf(2.5f * axial, distance - 0.38f)
-    } else axial
-    return ray * pull + (delta - ray * axial) * 1.15f
-}
-
 /** Apply the eye exclusion sphere after local bounds so clipping an axis can't undo clearance. */
 internal fun clampOrbPosition(local: Vec3, desk: Vec3, scale: Float): Vec3 {
     val x = local.x.coerceIn(-0.75f, 0.75f)
@@ -133,34 +137,94 @@ internal fun clampOrbPosition(local: Vec3, desk: Vec3, scale: Float): Vec3 {
     return Vec3(x, y, local.z.coerceIn(-0.46f, maxZ))
 }
 
-/** Cumulative displacement of one tug. Differences between samples preserve live hand steering. */
-internal fun computeSummonGlide(distance: Float, elapsed: Float): Float {
-    val t = (elapsed / SUMMON_SECONDS).coerceIn(0f, 1f)
-    return minOf(0.18f, (distance - 0.46f).coerceAtLeast(0f)) * t * t * (3f - 2f * t)
+internal data class GazeHandTarget(val target: Vec3, val fromTrackedHand: Boolean)
+
+internal fun isValidTrackedHandRoot(handRoot: Vec3?): Boolean {
+    if (handRoot == null || !handRoot.finite()) return false
+    if (handRoot.x == 0f && handRoot.y == 0f && handRoot.z == 0f) return false
+    if (handRoot.z !in -0.88f..-0.20f) return false
+    if (handRoot.y !in (EYE_LOCAL.y - 0.75f)..(EYE_LOCAL.y + 0.18f)) return false
+    if (abs(handRoot.x) > 0.65f) return false
+    return (handRoot - EYE_LOCAL).length() >= 0.25f
 }
 
-internal class SummonTug {
-    private var pull = 0f
-    private var startDistance = 0f
-    private var elapsed = 0f
-    val active get() = startDistance > 0f && elapsed < SUMMON_SECONDS
-
-    fun observe(orbRoot: Vec3, rawDelta: Vec3) {
-        if (startDistance > 0f) return
-        val toEye = EYE_LOCAL - orbRoot
-        val distance = toEye.length()
-        if (distance <= 0.00001f) return
-        pull += (rawDelta.dot(toEye) / distance).coerceAtLeast(0f)
-        if (distance > 0.62f && pull >= 0.015f) startDistance = distance
+/**
+ * Resolve the root-local target for a promoted GazePinch / RayBasedPinch pull-to-hand.
+ * Uses the validated live pinching hand when inside the comfortable front cone, otherwise
+ * falls back to a safe lower-chest hand zone (never EYE_LOCAL and never behind the user).
+ */
+internal fun resolveGazeHandTarget(handRoot: Vec3?, startOrbRoot: Vec3): GazeHandTarget {
+    if (isValidTrackedHandRoot(handRoot)) {
+        return GazeHandTarget(checkNotNull(handRoot), fromTrackedHand = true)
     }
+    val fallback = Vec3(
+        startOrbRoot.x.coerceIn(-0.18f, 0.18f),
+        (EYE_LOCAL.y - 0.26f).coerceIn(0.85f, 1.45f),
+        GAZE_FALLBACK_Z,
+    )
+    return GazeHandTarget(fallback, fromTrackedHand = false)
+}
 
-    fun step(orbRoot: Vec3, dt: Float): Vec3? {
-        if (!active) return null
-        val before = computeSummonGlide(startDistance, elapsed)
+/**
+ * Drives a promoted GazePinch / RayBasedPinch grab:
+ * - When a live tracked pinching hand is available: reels the orb smoothly onto the hand
+ *   (1 - exp(-12 * dt), arrival <= 5 cm or 0.55 s), then follows live hand deltas 1:1 so
+ *   eye saccades never yank the held orb.
+ * - When no tracked hand is available (emulator / permission denied / hand out of cameras):
+ *   glides smoothly over 0.18 s to the lower-chest fallback zone while preserving pointer deltas.
+ */
+internal class GazePullMotion(startOrbRoot: Vec3, initialTarget: GazeHandTarget) {
+    private val fallbackStart = startOrbRoot
+    private val fallbackTarget = initialTarget.target
+    private var elapsed = 0f
+    private var lastFallbackFraction = 0f
+    var usingTrackedHand: Boolean = initialTarget.fromTrackedHand
+        private set
+    private var arrivedAtHand = false
+    private var lastHandRoot: Vec3? = if (initialTarget.fromTrackedHand) initialTarget.target else null
+
+    fun step(orbRoot: Vec3, liveHandRoot: Vec3?, dt: Float): Vec3? {
+        if (dt <= 0f) return null
+        if (isValidTrackedHandRoot(liveHandRoot)) {
+            val hand = checkNotNull(liveHandRoot)
+            if (!usingTrackedHand) {
+                usingTrackedHand = true
+                arrivedAtHand = false
+                elapsed = 0f
+                lastHandRoot = hand
+            }
+            if (!arrivedAtHand) {
+                elapsed += dt
+                val toHand = hand - orbRoot
+                val dist = toHand.length()
+                val step = if (dist <= GAZE_HAND_ARRIVE_RADIUS || elapsed >= GAZE_HAND_REEL_MAX_SECONDS) {
+                    arrivedAtHand = true
+                    toHand
+                } else {
+                    val alpha = 1f - exp(-GAZE_HAND_REEL_RATE * dt)
+                    val move = toHand * alpha
+                    if ((hand - (orbRoot + move)).length() <= GAZE_HAND_ARRIVE_RADIUS) arrivedAtHand = true
+                    move
+                }
+                lastHandRoot = hand
+                return if (step.dot(step) > 0f) step else null
+            }
+            val prev = lastHandRoot ?: hand
+            lastHandRoot = hand
+            val handDelta = hand - prev
+            return if (handDelta.dot(handDelta) > 0f) handDelta else null
+        }
+
+        // No valid live hand pose: allow pointer deltas and finish one-shot 0.18 s fallback glide.
+        usingTrackedHand = false
+        lastHandRoot = null
+        if (lastFallbackFraction >= 1f) return null
         elapsed += dt
-        val toEye = EYE_LOCAL - orbRoot
-        val distance = toEye.length()
-        val advance = minOf(computeSummonGlide(startDistance, elapsed) - before, distance - 0.46f)
-        return if (advance > 0f) toEye * (advance / distance) else null
+        val u = (elapsed / GAZE_FALLBACK_GLIDE_SECONDS).coerceIn(0f, 1f)
+        val fraction = u * u * (3f - 2f * u)
+        val df = fraction - lastFallbackFraction
+        lastFallbackFraction = fraction
+        if (df <= 0f) return null
+        return (fallbackTarget - fallbackStart) * df
     }
 }

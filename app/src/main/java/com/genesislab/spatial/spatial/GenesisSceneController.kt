@@ -15,10 +15,16 @@ import com.genesislab.spatial.core.observeOnMain
 import com.pico.spatial.core.container.SpatialViewContent
 import com.pico.spatial.core.ecs.AccessibilityComponent
 import com.pico.spatial.core.ecs.Entity
+import com.pico.spatial.core.ecs.ViewCoordinateSpace
 import com.pico.spatial.core.math.EulerAngles
 import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.tracking.DataProvider
+import com.pico.spatial.tracking.hand.HandJoint
+import com.pico.spatial.tracking.hand.HandPinch
+import com.pico.spatial.tracking.hand.HandPose
+import com.pico.spatial.tracking.hand.HandTrackingData
+import com.pico.spatial.tracking.hand.HandTrackingProvider
 import com.pico.spatial.tracking.hmd.HMDPose
 import com.pico.spatial.tracking.hmd.HMDTrackingData
 import com.pico.spatial.tracking.hmd.HMDTrackingProvider
@@ -82,10 +88,54 @@ internal enum class SynthesisVfx(
 }
 
 private const val ALIGNED = "已对齐身前"
+private val ZERO_VEC = Vec3(0f, 0f, 0f)
 
 private fun Vector3.vec() = Vec3(x, y, z)
 private fun Vec3.sdk() = Vector3(x, y, z)
+private fun isFiniteNonZero(v: Vector3): Boolean =
+    v.x.isFinite() && v.y.isFinite() && v.z.isFinite() && (v.x != 0f || v.y != 0f || v.z != 0f)
 private val InteractionKind.remote get() = this == InteractionKind.GazePinch || this == InteractionKind.RayBasedPinch
+
+private enum class HandSide { LEFT, RIGHT }
+
+private class TrackedHandState(
+    val leftPos: Vector3?,
+    val leftPinch: Float,
+    val rightPos: Vector3?,
+    val rightPinch: Float,
+)
+
+private fun extractHandWorldPos(pose: HandPose?, pinch: HandPinch?): Pair<Vector3?, Float> {
+    val pinchScore = if (pinch != null && pinch.isReady && pinch.pinchValue.isFinite()) pinch.pinchValue else 0f
+    if (pinch != null && pinch.isReady && pinchScore >= 0.5f) {
+        val pos = pinch.pinchPose.position
+        if (isFiniteNonZero(pos)) return pos to pinchScore
+    }
+    val joints = pose?.handJoints ?: return null to 0f
+    var thumbTip: Vector3? = null
+    var indexTip: Vector3? = null
+    var palm: Vector3? = null
+    var wrist: Vector3? = null
+    for (i in joints.indices) {
+        val joint = joints[i]
+        val pos = joint.position
+        if (!isFiniteNonZero(pos)) continue
+        when (joint.index) {
+            HandJoint.Index.THUMB_TIP -> thumbTip = pos
+            HandJoint.Index.INDEX_TIP -> indexTip = pos
+            HandJoint.Index.PALM -> palm = pos
+            HandJoint.Index.WRIST -> wrist = pos
+            else -> Unit
+        }
+    }
+    val chosen = when {
+        thumbTip != null && indexTip != null -> midpoint(thumbTip, indexTip)
+        palm != null -> palm
+        wrist != null -> wrist
+        else -> null
+    }
+    return chosen to pinchScore
+}
 
 private fun distance(a: Vector3, b: Vector3): Float {
     val x = a.x - b.x
@@ -162,7 +212,12 @@ private class Scaling : InputOwner {
     var replayed = false
 }
 private class PendingPointer(
-    val pointerId: Long, val target: Entity, val down: Vec3, val kind: InteractionKind,
+    val pointerId: Long,
+    val target: Entity,
+    var down: Vec3,
+    var kind: InteractionKind,
+    var sawPinch: Boolean,
+    var pinchStartMs: Long,
 ) {
     var last = down
     var active = false
@@ -170,9 +225,13 @@ private class PendingPointer(
 
 private class DeskMove(val pointerId: Long, val kind: InteractionKind) : InputOwner
 
-private class HandGrab(val pointerId: Long, val body: OrbBody, val kind: InteractionKind) {
-    val tug = if (kind.remote) SummonTug() else null
-}
+private class HandGrab(
+    val pointerId: Long,
+    val body: OrbBody,
+    val kind: InteractionKind,
+    var handSide: HandSide?,
+    val gazePull: GazePullMotion?,
+)
 
 private class MultiGrab : InputOwner {
     val hands = GrabHands<HandGrab> { it.body }
@@ -211,8 +270,10 @@ internal class GenesisSceneController(
     val root = Entity().apply { setName("genesis_root") }
     private val rootNode = Node(root)
     private val hmdProvider = HMDTrackingProvider()
+    private val handProvider = HandTrackingProvider()
     private val firstPose = AtomicReference<HMDPose?>()
     @Volatile private var latestPose: HMDPose? = null
+    @Volatile private var latestHands: TrackedHandState? = null
     private val listener = object : DataProvider.DataListener<HMDTrackingData> {
         override fun onProvideData(data: HMDTrackingData) {
             // Tracking thread. Publish only immutable tracking data, never touch the scene here.
@@ -224,13 +285,25 @@ internal class GenesisSceneController(
             if (firstPose.get() == null) firstPose.compareAndSet(null, pose)
         }
     }
+    private val handListener = object : DataProvider.DataListener<HandTrackingData> {
+        override fun onProvideData(data: HandTrackingData) {
+            // Tracking thread. Never call HandPose.joint() (can throw) and never touch ECS here.
+            val (leftPos, leftPinch) = extractHandWorldPos(data.left, data.leftPinch)
+            val (rightPos, rightPinch) = extractHandWorldPos(data.right, data.rightPinch)
+            if (leftPos != null || rightPos != null) {
+                latestHands = TrackedHandState(leftPos, leftPinch, rightPos, rightPinch)
+            }
+        }
+    }
     private var anchored = false
+    private var currentAnchor = FALLBACK_ANCHOR
     private var rootYawRad = 0f
     private var seenRecenter = ui.recenterNonce
     private var alignedUntil = 0f
     private val desk = root.child("desk_root")
     private val moveHandle = desk.entity.child("workbench_move_handle", Vector3(0f, HANDLE_Y, HANDLE_Z))
     private val pointers = mutableMapOf<Long, PendingPointer>()
+    private val releaseCooldowns = mutableMapOf<Long, Long>()
     private val world: MicroWorld
     private val effectsLayer: Node
     private val effects: SynthesisEffects
@@ -288,6 +361,10 @@ internal class GenesisSceneController(
             hmdProvider.addListener(listener)
             hmdProvider.start()
         }.onFailure { Log.w("GenesisScene", "Using default eye height", it) }
+        runCatching {
+            handProvider.addListener(handListener)
+            handProvider.start()
+        }.onFailure { Log.w("GenesisScene", "Hand tracking unavailable; using chest fallback", it) }
         resources.model(moveHandle.entity, "grip_bar", Geometry.BOX, AQUA, 1f)
             .scale(Vector3(0.22f, 0.014f, 2f * HANDLE_CAP_RADIUS))
         for (i in 0..1) {
@@ -331,6 +408,7 @@ internal class GenesisSceneController(
             validateAndAnchorHeadPose(pose.position.vec(), q.x, q.y, q.z, q.w,
                 received = true, forward = forward.vec())
         }
+        currentAnchor = anchor
         rootYawRad = anchor.yawRad
         rootNode.place(anchor.rootPosition.sdk())
         rootNode.rotate(Quat(0f, sin(rootYawRad * 0.5f), 0f, cos(rootYawRad * 0.5f)))
@@ -412,6 +490,7 @@ internal class GenesisSceneController(
         body.flame?.destroy()
         body.flame = null
         content.clearAccessibilityActions(body.node.entity)
+        releaseCooldowns.remove(body.node.entity.id)
         body.node.entity.destroy()
         bodies[body.orb.slotIndex] = null
     }
@@ -564,6 +643,10 @@ internal class GenesisSceneController(
     fun isWorldCore(entity: Entity) = !closed && !store.snapshot.isDemoSession &&
         (owner === Idle || owner is Scaling) && entity.id == world.core.entity.id
 
+    fun isInteractiveTarget(entity: Entity) = !closed && !store.snapshot.isDemoSession &&
+        (entity.id == world.core.entity.id || entity.id == moveHandle.entity.id ||
+            entity.id in emitters || hit(entity) != null)
+
     fun isPointerDraggable(entity: Entity) = !closed && !store.snapshot.isDemoSession &&
         entity.id != world.core.entity.id &&
         (entity.id == moveHandle.entity.id || entity.id in emitters || hit(entity) != null)
@@ -641,20 +724,79 @@ internal class GenesisSceneController(
         return true
     }
 
-    /** Consume only after slop. Apply both hands' moves before resolving contact or releases. */
-    fun onPointerEvent(events: List<SpatialPointerInfo>, metres: (Float) -> Float): Boolean {
+    private fun viewPixelDeltaToStage(dxPx: Float, dyPx: Float, dzPx: Float): Vec3 {
+        if (dxPx == 0f && dyPx == 0f && dzPx == 0f) return ZERO_VEC
+        return runCatching {
+            val origin = content.convertPosition(
+                Vector3.ZERO,
+                ViewCoordinateSpace.Local,
+                content.localSpatialCoordinateSpace,
+            )
+            val end = content.convertPosition(
+                Vector3(dxPx, dyPx, dzPx),
+                ViewCoordinateSpace.Local,
+                content.localSpatialCoordinateSpace,
+            )
+            Vec3(end.x - origin.x, end.y - origin.y, end.z - origin.z)
+        }.getOrElse { ZERO_VEC }
+    }
+
+    private fun worldHandToRootLocal(worldPos: Vector3): Vec3 {
+        val converted = runCatching { root.convertPositionFrom(worldPos, null) }.getOrNull()
+        return if (converted != null && converted.x.isFinite() && converted.y.isFinite() && converted.z.isFinite()) {
+            converted.vec()
+        } else {
+            worldPointToRootLocal(worldPos.vec(), currentAnchor)
+        }
+    }
+
+    private fun liveHandRoot(side: HandSide?): Vec3? {
+        if (side == null) return null
+        val state = latestHands ?: return null
+        val worldPos = if (side == HandSide.LEFT) state.leftPos else state.rightPos
+        if (worldPos == null) return null
+        val rootPos = worldHandToRootLocal(worldPos)
+        return if (isValidTrackedHandRoot(rootPos)) rootPos else null
+    }
+
+    private fun selectHandForGaze(excluded: HandSide?): Pair<HandSide, Vec3>? {
+        val state = latestHands ?: return null
+        val leftRoot = if (excluded != HandSide.LEFT && state.leftPos != null) {
+            worldHandToRootLocal(state.leftPos).takeIf(::isValidTrackedHandRoot)
+        } else null
+        val rightRoot = if (excluded != HandSide.RIGHT && state.rightPos != null) {
+            worldHandToRootLocal(state.rightPos).takeIf(::isValidTrackedHandRoot)
+        } else null
+        return when {
+            leftRoot != null && rightRoot != null ->
+                if (state.leftPinch > state.rightPinch) HandSide.LEFT to leftRoot else HandSide.RIGHT to rightRoot
+            rightRoot != null -> HandSide.RIGHT to rightRoot
+            leftRoot != null -> HandSide.LEFT to leftRoot
+            else -> null
+        }
+    }
+
+    private fun releaseCooldownUntil(entityId: Long): Long = releaseCooldowns[entityId] ?: 0L
+
+    /** Unified pointer stream: Poke guard, Poke->DirectPinch transition, tap, dual-hand grab, and GazePinch pull. */
+    fun onPointerEvent(events: List<SpatialPointerInfo>): Boolean {
         if (closed || store.snapshot.isDemoSession || owner is Scaling || owner is Commit) return false
+        val nowMs = SystemClock.uptimeMillis()
         var consumed = false
         var moved = false
         for (event in events) {
             val id = event.pointerId.value
-            if (event.isDownEvent()) {
+            val existing = pointers[id]
+            if (event.isDownEvent() || (existing == null && event.pressed && !event.isUpEvent())) {
                 val target = event.targetedEntity ?: continue
-                if (!isPointerDraggable(target) || id in pointers) continue
+                if (!isInteractiveTarget(target) || id in pointers) continue
                 val p = event.position3D
                 val down = Vec3(p.x, p.y, p.z)
-                if (down.finite()) pointers[id] = PendingPointer(id, target, down, event.kind)
-                continue
+                if (down.finite()) {
+                    val sawPinch = event.kind != InteractionKind.Poke
+                    pointers[id] = PendingPointer(id, target, down, event.kind, sawPinch, if (sawPinch) nowMs else 0L)
+                }
+                if (event.isDownEvent()) continue
             }
             val pointer = pointers[id] ?: continue
             if (pointer.active) consumed = true
@@ -662,13 +804,40 @@ internal class GenesisSceneController(
             val p = event.position3D
             val pos = Vec3(p.x, p.y, p.z)
             if (!pos.finite()) continue
-            // Include the initial displacement on promotion, so a short tug still counts.
+            if (event.kind == InteractionKind.Poke) {
+                if (!pointer.active) {
+                    pointer.down = pos
+                    pointer.last = pos
+                    pointer.pinchStartMs = nowMs
+                }
+                continue
+            }
+            if (!pointer.sawPinch) {
+                // Seamless Poke -> DirectPinch transition: start slop and tap timing cleanly from pinch onset.
+                pointer.sawPinch = true
+                pointer.kind = event.kind
+                pointer.down = pos
+                pointer.last = pos
+                pointer.pinchStartMs = nowMs
+                continue
+            }
+            // world.core is tap-only here so two-hand detectSpatialScaleGesture remains uncontested.
+            if (!pointer.active && pointer.target.id == world.core.entity.id) {
+                pointer.last = pos
+                continue
+            }
+            if (!pointer.active && isInReleaseCooldown(nowMs, releaseCooldownUntil(pointer.target.id))) {
+                pointer.down = pos
+                pointer.last = pos
+                continue
+            }
+            // Include the initial displacement on promotion so a short drag immediately responds.
             val from = if (pointer.active) pointer.last else pointer.down
-            val delta = Vec3(metres(pos.x - from.x), -metres(pos.y - from.y), metres(pos.z - from.z))
+            val stageDelta = viewPixelDeltaToStage(pos.x - from.x, pos.y - from.y, pos.z - from.z)
             pointer.last = pos
-            if (!delta.finite() || delta.dot(delta) == 0f) continue
+            if (!stageDelta.finite() || stageDelta.dot(stageDelta) == 0f) continue
             if (!pointer.active) {
-                if (!crossesGrabSlop(delta, pointer.kind.remote)) continue
+                if (!crossesGrabSlop(stageDelta, pointer.kind.remote)) continue
                 if (!promote(pointer)) {
                     pointers.remove(id)
                     continue
@@ -676,7 +845,7 @@ internal class GenesisSceneController(
                 pointer.active = true
                 consumed = true
             }
-            val rootDelta = rotateInverseYaw(delta, rootYawRad)
+            val rootDelta = rotateInverseYaw(stageDelta, rootYawRad)
             when (val input = owner) {
                 is DeskMove -> if (input.pointerId == id) {
                     ui.setDeskOffsets(ui.deskOffsetX + rootDelta.x, ui.deskOffsetY + rootDelta.y,
@@ -684,9 +853,10 @@ internal class GenesisSceneController(
                 }
                 is MultiGrab -> {
                     val grab = input.hands[id] ?: continue
-                    val rootPos = orbRoot(grab)
-                    grab.tug?.observe(rootPos, rootDelta)
-                    moveOrb(grab, computeGazePullDelta(rootPos, rootDelta, grab.kind.remote))
+                    // During GazePinch with live hand tracking, frame(dt) drives the orb from HandTrackingProvider
+                    // so eye saccades toward a second orb never yank the held orb.
+                    if (grab.gazePull?.usingTrackedHand == true) continue
+                    moveOrb(grab, rootDelta)
                     moved = true
                 }
                 else -> Unit
@@ -698,7 +868,16 @@ internal class GenesisSceneController(
             val pointer = pointers.remove(event.pointerId.value) ?: continue
             if (pointer.active) {
                 consumed = true
-                releasePointer(pointer.pointerId, cancel = !event.isUpEvent())
+                releasePointer(pointer.pointerId, cancel = !event.isUpEvent(), nowMs = nowMs)
+            } else if (event.isUpEvent()) {
+                val durationMs = (nowMs - pointer.pinchStartMs).coerceAtLeast(1L)
+                if (owner === Idle &&
+                    isTapRelease(active = false, sawPinch = pointer.sawPinch, durationMs = durationMs) &&
+                    !isInReleaseCooldown(nowMs, suppressTapUntil) &&
+                    !isInReleaseCooldown(nowMs, releaseCooldownUntil(pointer.target.id))
+                ) {
+                    if (tap(pointer.target)) consumed = true
+                }
             }
         }
         return consumed
@@ -706,7 +885,7 @@ internal class GenesisSceneController(
 
     private fun promote(pointer: PendingPointer): Boolean {
         val target = pointer.target
-        if (!target.valid) return false
+        if (!target.valid || target.id == world.core.entity.id) return false
         if (target.id == moveHandle.entity.id) {
             if (owner !== Idle) return false
             select(null)
@@ -715,9 +894,23 @@ internal class GenesisSceneController(
             return true
         }
         val input = if (owner === Idle) MultiGrab() else owner as? MultiGrab ?: return false
+        val otherHandSide = input.hands.first?.handSide
         val grab = input.hands.acquire(pointer.pointerId) {
             val picked = hit(target) ?: takeFromEmitter(target) ?: return@acquire null
-            HandGrab(pointer.pointerId, picked, pointer.kind)
+            if (pointer.kind.remote) {
+                val startRoot = desk.position.vec() + picked.node.position.vec() * deskScale
+                val tracked = selectHandForGaze(otherHandSide)
+                val resolved = resolveGazeHandTarget(tracked?.second, startRoot)
+                HandGrab(
+                    pointerId = pointer.pointerId,
+                    body = picked,
+                    kind = pointer.kind,
+                    handSide = if (resolved.fromTrackedHand) tracked?.first else null,
+                    gazePull = GazePullMotion(startRoot, resolved),
+                )
+            } else {
+                HandGrab(pointer.pointerId, picked, pointer.kind, handSide = null, gazePull = null)
+            }
         } ?: return false
         grab.body.returning = null
         if (owner === Idle) select(null)
@@ -745,16 +938,26 @@ internal class GenesisSceneController(
     }
 
     private fun stepGrabs(input: MultiGrab, dt: Float, deskChanged: Boolean) {
-        fun advance(grab: HandGrab?): Boolean {
+        fun advance(grab: HandGrab?, other: HandGrab?): Boolean {
             if (grab == null) return false
-            val tug = grab.tug
-            val delta = if (tug != null && tug.active) tug.step(orbRoot(grab), dt) else null
+            val gaze = grab.gazePull
+            val delta = if (gaze != null) {
+                var live = liveHandRoot(grab.handSide)
+                if (live == null) {
+                    val found = selectHandForGaze(other?.handSide)
+                    if (found != null) {
+                        grab.handSide = found.first
+                        live = found.second
+                    }
+                }
+                gaze.step(orbRoot(grab), live, dt)
+            } else null
             if (delta == null && !deskChanged) return false
-            moveOrb(grab, delta ?: Vec3(0f, 0f, 0f))
+            moveOrb(grab, delta ?: ZERO_VEC)
             return true
         }
-        val movedFirst = advance(input.hands.first)
-        val movedSecond = advance(input.hands.second)
+        val movedFirst = advance(input.hands.first, input.hands.second)
+        val movedSecond = advance(input.hands.second, input.hands.first)
         if (movedFirst || movedSecond) preview(input)
     }
 
@@ -798,14 +1001,18 @@ internal class GenesisSceneController(
         }
     }
 
-    private fun releasePointer(id: Long, cancel: Boolean) {
+    private fun releasePointer(id: Long, cancel: Boolean, nowMs: Long) {
         val input = owner
         if (input is DeskMove && input.pointerId == id) {
+            releaseCooldowns[moveHandle.entity.id] = nowMs + RELEASE_COOLDOWN_MS
+            suppressTapUntil = nowMs + RELEASE_COOLDOWN_MS
             finishPointerDrag()
             return
         }
         if (input !is MultiGrab) return
         val released = input.hands.release(id)?.body ?: return
+        releaseCooldowns[released.node.entity.id] = nowMs + RELEASE_COOLDOWN_MS
+        suppressTapUntil = nowMs + RELEASE_COOLDOWN_MS
         val other = input.hands.first?.body
         if (!cancel && other != null) {
             val d = distance(released.node.position, other.node.position)
@@ -998,7 +1205,10 @@ internal class GenesisSceneController(
         closed = true
         runCatching { hmdProvider.removeListener(listener) }
         runCatching { hmdProvider.stop() }
+        runCatching { handProvider.removeListener(handListener) }
+        runCatching { handProvider.stop() }
         pointers.clear()
+        releaseCooldowns.clear()
         unsubscribe?.invoke()
         unsubscribe = null
         handler.removeCallbacks(submit)

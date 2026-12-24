@@ -194,25 +194,117 @@ class SpatialErgonomicsTest {
     }
 
     @Test fun slopUsesTotalThreeDimensionalTravelAndStrictThresholds() {
-        assertFalse(crossesGrabSlop(Vec3(0f, 0f, 0.014f), false))
-        assertFalse(crossesGrabSlop(Vec3(-0.010f, 0f, 0f), true))
-        assertTrue(crossesGrabSlop(Vec3(0.010f, 0.010f, 0f), false))
-        assertTrue(crossesGrabSlop(Vec3(0f, 0f, 0.011f), true))
-        assertFalse(crossesGrabSlop(Vec3(0f, 0f, 0.011f), false))
-        assertTrue(crossesGrabSlop(Vec3(0.007f, 0.007f, 0.007f), true))
+        assertFalse(crossesGrabSlop(Vec3(0f, 0f, DIRECT_GRAB_SLOP), false))
+        assertFalse(crossesGrabSlop(Vec3(-REMOTE_GRAB_SLOP, 0f, 0f), true))
+        assertTrue(crossesGrabSlop(Vec3(0.012f, 0.012f, 0f), false))
+        assertTrue(crossesGrabSlop(Vec3(0f, 0f, 0.019f), true))
+        assertFalse(crossesGrabSlop(Vec3(0f, 0f, 0.017f), true))
+        assertTrue(crossesGrabSlop(Vec3(0.011f, 0.011f, 0.011f), true))
     }
 
-    @Test fun onlyRemotePullAmplifiesAndPushIsNotAmplified() {
-        val far = Vec3(0f, 1.65f, -1f)
-        val delta = Vec3(0.04f, -0.02f, 0.08f)
-        close(delta, computeGazePullDelta(far, delta, false))
-        close(Vec3(0.046f, -0.023f, 0.2f), computeGazePullDelta(far, delta, true))
-        val push = Vec3(0f, 0f, -0.04f)
-        close(push, computeGazePullDelta(far, push, true))
-        close(Vec3(0f, 0f, 0.62f), computeGazePullDelta(far, Vec3(0f, 0f, 1f), true))
-        close(Vec3(0f, 0f, 0.01f), computeGazePullDelta(far.copy(z = -0.45f), Vec3(0f, 0f, 0.01f), true))
-        val ray = Vec3(0.6f, 0f, 0.8f)
-        close(ray * 0.10f, computeGazePullDelta(EYE_LOCAL - ray, ray * 0.04f, true))
+    @Test fun viewPixelDeltaNegatesYAndZIntoRightHandedStageMeters() {
+        // ViewCoordinateSpace.Local: +X right, +Y down, +Z away -> stage +X right, +Y up, +Z toward user.
+        val pullForward = viewPxDeltaToStageMeters(0.05f, -0.04f, -0.10f)
+        close(Vec3(0.05f, 0.04f, 0.10f), pullForward)
+        val pushAway = viewPxDeltaToStageMeters(-0.02f, 0.03f, 0.08f)
+        close(Vec3(-0.02f, -0.03f, -0.08f), pushAway)
+        // With 90 deg yaw anchor, pulling toward user (+Z in rotated stage? check inverse yaw consistency).
+        close(Vec3(-0.10f, 0.04f, 0.05f), rotateInverseYaw(pullForward, radians(90)))
+    }
+
+    @Test fun unifiedTapPokeGuardAndReleaseCooldownRules() {
+        // Poke alone never sets sawPinch -> never triggers tap.
+        assertFalse(isTapRelease(active = false, sawPinch = false, durationMs = 80L))
+        // Clean Pinch tap within 1..340 ms fires tap; holding > 340 ms or active drag does not.
+        assertTrue(isTapRelease(active = false, sawPinch = true, durationMs = 1L))
+        assertTrue(isTapRelease(active = false, sawPinch = true, durationMs = 180L))
+        assertTrue(isTapRelease(active = false, sawPinch = true, durationMs = TAP_MAX_DURATION_MS))
+        assertFalse(isTapRelease(active = false, sawPinch = true, durationMs = 0L))
+        assertFalse(isTapRelease(active = false, sawPinch = true, durationMs = TAP_MAX_DURATION_MS + 1L))
+        assertFalse(isTapRelease(active = true, sawPinch = true, durationMs = 80L))
+
+        // 180 ms release cooldown blocks immediate re-grab after release.
+        val releasedAt = 5000L
+        val cooldownUntil = releasedAt + RELEASE_COOLDOWN_MS
+        assertTrue(isInReleaseCooldown(5000L, cooldownUntil))
+        assertTrue(isInReleaseCooldown(5179L, cooldownUntil))
+        assertFalse(isInReleaseCooldown(5180L, cooldownUntil))
+    }
+
+    @Test fun resolveGazeHandTargetValidatesFrontConeAndFallsBackToLowerChest() {
+        val startOrb = Vec3(0.30f, 1.35f, -0.95f)
+        // Valid hand inside front cone (-0.88..-0.20 Z, below eye, >= 25 cm from eye).
+        val validHand = Vec3(0.18f, 1.32f, -0.45f)
+        val resolved = resolveGazeHandTarget(validHand, startOrb)
+        assertTrue(resolved.fromTrackedHand)
+        close(validHand, resolved.target)
+
+        // Null / zero / behind-user / too-close-to-eye / too-far / out-of-cone hands all fall back safely.
+        val invalidHands = listOf(
+            null,
+            origin,
+            Vec3(0f, REFERENCE_EYE_Y, 0f),        // EYE_LOCAL
+            Vec3(0f, 1.40f, 0.10f),               // behind user (+Z)
+            Vec3(0f, 1.40f, -0.15f),              // z > -0.20f
+            Vec3(0f, 1.60f, -0.21f),              // distance to EYE_LOCAL < 0.25m
+            Vec3(0f, 1.40f, -0.95f),              // z < -0.88f
+            Vec3(0.70f, 1.40f, -0.45f),           // |x| > 0.65f
+            Vec3(0f, 0.80f, -0.45f),              // y < EYE_LOCAL.y - 0.75f
+            Vec3(0f, 1.90f, -0.45f),              // y > EYE_LOCAL.y + 0.18f
+            Vec3(Float.NaN, 1.40f, -0.45f),
+        )
+        for (bad in invalidHands) {
+            val fb = resolveGazeHandTarget(bad, startOrb)
+            assertFalse("Expected fallback for $bad", fb.fromTrackedHand)
+            close(Vec3(0.18f, 1.39f, GAZE_FALLBACK_Z), fb.target)
+            assertTrue(fb.target.z <= -0.20f)
+            assertTrue(fb.target.y < EYE_LOCAL.y - 0.20f)
+            assertTrue((fb.target - EYE_LOCAL).length() >= 0.36f)
+        }
+    }
+
+    @Test fun gazePullMotionReelsOntoTrackedHandThenFollowsOneToOne() {
+        val startOrb = Vec3(-0.20f, 1.36f, -1.00f)
+        var hand = Vec3(0.16f, 1.34f, -0.46f)
+        val initial = resolveGazeHandTarget(hand, startOrb)
+        assertTrue(initial.fromTrackedHand)
+        val motion = GazePullMotion(startOrb, initial)
+        assertTrue(motion.usingTrackedHand)
+
+        var orb = startOrb
+        // Reel toward hand over ~0.3s
+        repeat(15) {
+            motion.step(orb, hand, 0.02f)?.let { orb += it }
+        }
+        assertTrue("Orb should arrive near tracked hand, dist=${(hand - orb).length()}",
+            (hand - orb).length() <= GAZE_HAND_ARRIVE_RADIUS + 0.01f)
+
+        // Ensure arrival finishes and then follows live hand deltas 1:1.
+        repeat(20) {
+            motion.step(orb, hand, 0.02f)?.let { orb += it }
+        }
+        val before = orb
+        hand = hand + Vec3(0.06f, -0.02f, 0.03f)
+        val followDelta = checkNotNull(motion.step(orb, hand, 0.02f))
+        close(Vec3(0.06f, -0.02f, 0.03f), followDelta)
+        orb += followDelta
+        close(before + Vec3(0.06f, -0.02f, 0.03f), orb)
+    }
+
+    @Test fun gazePullFallbackGlidesSmoothlyToLowerChestIn180ms() {
+        val startOrb = Vec3(-0.35f, 1.36f, -1.05f)
+        val initial = resolveGazeHandTarget(null, startOrb)
+        assertFalse(initial.fromTrackedHand)
+        val motion = GazePullMotion(startOrb, initial)
+        assertFalse(motion.usingTrackedHand)
+
+        var orb = startOrb
+        repeat(9) {
+            motion.step(orb, null, 0.02f)?.let { orb += it }
+        }
+        close(initial.target, orb)
+        // After 0.18 s glide completes, no further automatic displacement occurs.
+        assertNull(motion.step(orb, null, 0.02f))
     }
 
     @Test fun faceClearanceSurvivesScaleOffsetsAndLargeOvershoot() {
@@ -226,27 +318,5 @@ class SpatialErgonomicsTest {
             val side = clampOrbPosition(Vec3(1f, 1f, 1f), shifted, scale)
             close(Vec3(0.75f, 0.70f, 0.88f), side)
         }
-    }
-
-    @Test fun summonUsesRawAxialTravelAndFiresOnceOverSixteenHundredths() {
-        val tug = SummonTug()
-        var orb = Vec3(0f, 1.65f, -1f)
-        tug.observe(orb, Vec3(0.10f, 0f, 0f))
-        tug.observe(orb, Vec3(0f, 0f, 0.009f))
-        assertFalse(tug.active)
-        tug.observe(orb, Vec3(0f, 0f, 0.006f))
-        assertTrue(tug.active)
-        close(0f, computeSummonGlide(1f, 0f))
-        close(0.09f, computeSummonGlide(1f, 0.08f))
-        close(0.18f, computeSummonGlide(1f, 0.16f))
-        close(0.17f, computeSummonGlide(0.63f, 0.16f))
-        repeat(4) { orb += checkNotNull(tug.step(orb, 0.04f)) }
-        close(-0.82f, orb.z)
-        assertFalse(tug.active)
-        tug.observe(orb, Vec3(0f, 0f, 0.2f))
-        assertNull(tug.step(orb, 0.1f))
-        val near = SummonTug()
-        near.observe(orb.copy(z = -0.62f), Vec3(0f, 0f, 0.02f))
-        assertFalse(near.active)
     }
 }
