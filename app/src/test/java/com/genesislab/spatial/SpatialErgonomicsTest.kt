@@ -231,13 +231,31 @@ class SpatialErgonomicsTest {
         assertFalse(isInReleaseCooldown(5180L, cooldownUntil))
     }
 
-    @Test fun resolveGazeHandTargetValidatesFrontConeAndFallsBackToLowerChest() {
+    @Test fun resolveGazeHandTargetPresents15CmInFrontOfHandAndFallsBackToLowerChest() {
         val startOrb = Vec3(0.30f, 1.35f, -0.95f)
-        // Valid hand inside front cone (-0.88..-0.20 Z, below eye, >= 25 cm from eye).
+        // Valid hand inside widened front cone (-0.98..-0.16 Z, y in EYE-0.80..EYE+0.22, |x|<=0.72, >=18 cm from eye).
         val validHand = Vec3(0.18f, 1.32f, -0.45f)
+        val presented = presentInFrontOfHand(validHand)
         val resolved = resolveGazeHandTarget(validHand, startOrb)
         assertTrue(resolved.fromTrackedHand)
-        close(validHand, resolved.target)
+        close(presented, resolved.target)
+        // Target sits ~15 cm ahead of hand (away from eye) with +2 cm vertical lift and >= 0.42 m from EYE_LOCAL.
+        val offsetDist = (presented - validHand).length()
+        assertTrue("Expected ~15 cm hand-front presentation offset, got $offsetDist", offsetDist in 0.13f..0.18f)
+        assertTrue("Expected target further from eye than hand", (presented - EYE_LOCAL).length() > (validHand - EYE_LOCAL).length())
+        assertTrue("Expected target >= 0.42 m from eye", (presented - EYE_LOCAL).length() >= GAZE_HAND_MIN_EYE_DIST - 0.0001f)
+        assertTrue("Expected target <= 0.96 m from eye", (presented - EYE_LOCAL).length() <= GAZE_HAND_MAX_EYE_DIST + 0.0001f)
+
+        // Very close valid seated hand still keeps presented orb >= 0.42 m from EYE_LOCAL.
+        val closeHand = Vec3(0.05f, 1.48f, -0.20f)
+        assertTrue(isValidTrackedHandRoot(closeHand))
+        val closePresented = presentInFrontOfHand(closeHand)
+        assertTrue((closePresented - EYE_LOCAL).length() >= GAZE_HAND_MIN_EYE_DIST - 0.0001f)
+
+        // Natural low seated lap/chest hand is accepted by widened isValidTrackedHandRoot.
+        val lowSeatedHand = Vec3(-0.22f, 0.92f, -0.42f)
+        assertTrue(isValidTrackedHandRoot(lowSeatedHand))
+        assertTrue(resolveGazeHandTarget(lowSeatedHand, startOrb).fromTrackedHand)
 
         // Null / zero / behind-user / too-close-to-eye / too-far / out-of-cone hands all fall back safely.
         val invalidHands = listOf(
@@ -245,50 +263,62 @@ class SpatialErgonomicsTest {
             origin,
             Vec3(0f, REFERENCE_EYE_Y, 0f),        // EYE_LOCAL
             Vec3(0f, 1.40f, 0.10f),               // behind user (+Z)
-            Vec3(0f, 1.40f, -0.15f),              // z > -0.20f
-            Vec3(0f, 1.60f, -0.21f),              // distance to EYE_LOCAL < 0.25m
-            Vec3(0f, 1.40f, -0.95f),              // z < -0.88f
-            Vec3(0.70f, 1.40f, -0.45f),           // |x| > 0.65f
-            Vec3(0f, 0.80f, -0.45f),              // y < EYE_LOCAL.y - 0.75f
-            Vec3(0f, 1.90f, -0.45f),              // y > EYE_LOCAL.y + 0.18f
+            Vec3(0f, 1.40f, -0.15f),              // z > -0.16f
+            Vec3(0f, 1.63f, -0.17f),              // distance to EYE_LOCAL < 0.18m
+            Vec3(0f, 1.40f, -0.99f),              // z < -0.98f
+            Vec3(0.75f, 1.40f, -0.45f),           // |x| > 0.72f
+            Vec3(0f, 0.80f, -0.45f),              // y < EYE_LOCAL.y - 0.80f
+            Vec3(0f, 1.90f, -0.45f),              // y > EYE_LOCAL.y + 0.22f
             Vec3(Float.NaN, 1.40f, -0.45f),
         )
         for (bad in invalidHands) {
             val fb = resolveGazeHandTarget(bad, startOrb)
             assertFalse("Expected fallback for $bad", fb.fromTrackedHand)
-            close(Vec3(0.18f, 1.39f, GAZE_FALLBACK_Z), fb.target)
+            close(Vec3(0.18f, 1.41f, GAZE_FALLBACK_Z), fb.target)
             assertTrue(fb.target.z <= -0.20f)
             assertTrue(fb.target.y < EYE_LOCAL.y - 0.20f)
             assertTrue((fb.target - EYE_LOCAL).length() >= 0.36f)
         }
     }
 
-    @Test fun gazePullMotionReelsOntoTrackedHandThenFollowsOneToOne() {
+    @Test fun gazePullMotionReelsToInFrontOfHandThenFollowsOneToOne() {
         val startOrb = Vec3(-0.20f, 1.36f, -1.00f)
         var hand = Vec3(0.16f, 1.34f, -0.46f)
+        val expectedPresented = presentInFrontOfHand(hand)
         val initial = resolveGazeHandTarget(hand, startOrb)
         assertTrue(initial.fromTrackedHand)
+        close(expectedPresented, initial.target)
         val motion = GazePullMotion(startOrb, initial)
         assertTrue(motion.usingTrackedHand)
 
         var orb = startOrb
-        // Reel toward hand over ~0.3s
+        // Reel toward presentInFrontOfHand(hand) over ~0.3s
         repeat(15) {
             motion.step(orb, hand, 0.02f)?.let { orb += it }
         }
-        assertTrue("Orb should arrive near tracked hand, dist=${(hand - orb).length()}",
-            (hand - orb).length() <= GAZE_HAND_ARRIVE_RADIUS + 0.01f)
+        assertTrue("Orb should arrive near presented target, dist=${(expectedPresented - orb).length()}",
+            (expectedPresented - orb).length() <= GAZE_HAND_ARRIVE_RADIUS + 0.01f)
 
-        // Ensure arrival finishes and then follows live hand deltas 1:1.
+        // Ensure arrival finishes within arrive radius of presented point and then follows live hand deltas 1:1.
         repeat(20) {
             motion.step(orb, hand, 0.02f)?.let { orb += it }
         }
+        assertTrue("Orb should settle within arrive radius of presented point, dist=${(expectedPresented - orb).length()}",
+            (expectedPresented - orb).length() <= GAZE_HAND_ARRIVE_RADIUS + 0.001f)
         val before = orb
         hand = hand + Vec3(0.06f, -0.02f, 0.03f)
         val followDelta = checkNotNull(motion.step(orb, hand, 0.02f))
         close(Vec3(0.06f, -0.02f, 0.03f), followDelta)
         orb += followDelta
         close(before + Vec3(0.06f, -0.02f, 0.03f), orb)
+
+        // Brief hand tracking dropout mid-grab holds steady (no fallback jump) and resumes cleanly.
+        assertNull(motion.step(orb, null, 0.02f))
+        assertFalse(motion.usingTrackedHand)
+        assertNull(motion.step(orb, hand, 0.02f))
+        assertTrue(motion.usingTrackedHand)
+        hand = hand + Vec3(-0.03f, 0.01f, 0f)
+        close(Vec3(-0.03f, 0.01f, 0f), checkNotNull(motion.step(orb, hand, 0.02f)))
     }
 
     @Test fun gazePullFallbackGlidesSmoothlyToLowerChestIn180ms() {
@@ -307,16 +337,67 @@ class SpatialErgonomicsTest {
         assertNull(motion.step(orb, null, 0.02f))
     }
 
-    @Test fun faceClearanceSurvivesScaleOffsetsAndLargeOvershoot() {
+    @Test fun clampOrbPositionAllowsLowSeatedAndClosePullOutsideDiscWhileProtectingDiscAndFace() {
+        // Outside 0.36 m solid island disc: low seated hand height (root.y = 1.15 m) & close pull (root.z = -0.38 m) pass without air-wall.
+        val lowCloseRoot = Vec3(0.14f, 1.15f, -0.38f)
+        val lowCloseLocal = (lowCloseRoot - desk) * (1f / BASE_SCALE)
+        val clampedLowClose = clampOrbPosition(lowCloseLocal, desk, BASE_SCALE)
+        val actualRoot = desk + clampedLowClose * BASE_SCALE
+        close(lowCloseRoot, actualRoot)
+
+        // Even at 0.8x scale with desk pushed back, close pull to root.z = -0.38 m & root.y = 1.15 m is unobstructed.
+        val pushedBackDesk = Vec3(0f, BASE_DESK_Y, BASE_DESK_Z - 0.35f)
+        val smallScale = BASE_SCALE * 0.8f
+        val pushedLocal = (lowCloseRoot - pushedBackDesk) * (1f / smallScale)
+        close(lowCloseRoot, pushedBackDesk + clampOrbPosition(pushedLocal, pushedBackDesk, smallScale) * smallScale)
+
+        // Over the solid micro-world island/rim disc (r <= 0.36 m): local.y is clamped to >= 0.042 m.
+        val overDisc = clampOrbPosition(Vec3(0.15f, -0.12f, 0.12f), desk, BASE_SCALE)
+        close(0.042f, overDisc.y)
+        close(0.15f, overDisc.x)
+        close(0.12f, overDisc.z)
+
+        // Eye exclusion sphere and root-space outer bounds survive scale, offsets, and large overshoot.
         for (scale in listOf(0.792f, 1.1f, 1.562f)) {
             val shifted = Vec3(0.21f, 1.25f, -0.66f)
             val local = Vec3(-0.21f / scale, 0.4f / scale, 2f)
             val limited = clampOrbPosition(local, shifted, scale)
             val root = shifted + limited * scale
-            close(0.36f, (root - EYE_LOCAL).length())
+            close(FACE_RADIUS, (root - EYE_LOCAL).length())
             assertTrue(root.z < 0f)
-            val side = clampOrbPosition(Vec3(1f, 1f, 1f), shifted, scale)
-            close(Vec3(0.75f, 0.70f, 0.88f), side)
+            val side = clampOrbPosition(Vec3(5f, 5f, 5f), shifted, scale)
+            val sideRoot = shifted + side * scale
+            close(Vec3(ORB_MAX_ROOT_X, ORB_MAX_ROOT_Y, ORB_MAX_ROOT_Z), sideRoot)
         }
+    }
+
+    @Test fun carouselGeometryAndRecycleVortexClearanceAndViewportFit() {
+        // 8 evenly spaced slots at CAROUSEL_RADIUS = 0.395 m: adjacent chord > 0.28 m > MAGNET (0.13 m).
+        close(0.395f, CAROUSEL_RADIUS)
+        val slots = List(8) { carouselSlotLocal(it, 0f) }
+        for (i in slots.indices) {
+            val a = slots[i]
+            val b = slots[(i + 1) % slots.size]
+            val chord = (b - a).length()
+            assertTrue("Adjacent carousel chord $chord must exceed 0.28 m", chord > 0.28f)
+            assertTrue("Adjacent carousel chord $chord must exceed MAGNET", chord > MAGNET)
+            close(CAROUSEL_Y, a.y)
+            // Never accidentally enters recycle capture radius while orbiting.
+            val distToBin = (a - RECYCLE_BIN_LOCAL_VEC).length()
+            assertTrue("Carousel slot $i too close to recycle bin: $distToBin", distToBin > RECYCLE_CAPTURE_RADIUS)
+        }
+        // Front carousel orb stays well above workbench_move_handle and inside SLOT_FRONT eye-clearance envelope.
+        assertTrue(CAROUSEL_RADIUS < SLOT_FRONT)
+        assertTrue(CAROUSEL_Y - HANDLE_Y >= 0.12f)
+
+        // Recycle vortex clears both moveHandle and fits comfortably inside the 1920x1080 forward viewport.
+        val handleVec = Vec3(0f, HANDLE_Y, HANDLE_Z)
+        assertTrue((RECYCLE_BIN_LOCAL_VEC - handleVec).length() > 0.40f)
+        val binRoot = desk + RECYCLE_BIN_LOCAL_VEC * BASE_SCALE
+        val binDownSlope = slope(binRoot.y, binRoot.z)
+        val binRightSlope = (binRoot.x + 0.078f * BASE_SCALE) / -binRoot.z
+        val horizontalLimit = 0.455f * 1920f / 1080f
+        assertTrue("Recycle bin vertical slope $binDownSlope clipped", binDownSlope in 0.05f..0.42f)
+        assertTrue("Recycle bin horizontal slope $binRightSlope clipped", binRightSlope < horizontalLimit)
     }
 }

@@ -108,7 +108,7 @@ fun HomeStage() {
         initial = { content, panels ->
             if (!stage.closed && stage.controller == null) {
                 val controller = GenesisSceneController(
-                    content, ctx.assets,
+                    content, ctx.applicationContext, ctx.assets,
                     dockHeightMetres = metres(dockSize.height.toFloat()),
                     captionHeightMetres = metres(captionSize.height.toFloat()),
                 )

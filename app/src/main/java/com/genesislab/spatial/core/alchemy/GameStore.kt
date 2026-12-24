@@ -13,6 +13,7 @@ import com.genesislab.spatial.core.persistence.SaveRepository
 import com.genesislab.spatial.core.persistence.SavedProgress
 import java.util.ArrayDeque
 import java.util.Collections
+import java.util.Random
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 
@@ -30,6 +31,7 @@ class GameStore(
     private var notifying = false
     private var eventSequence = 0L
     private var instanceSequence = 0L
+    private var carouselCycleCounter = 0L
     private var operationIds = mutableSetOf<String>()
     private var suspendedSession: SuspendedSession? = null
 
@@ -157,6 +159,199 @@ class GameStore(
     fun removeOrb(instanceId: String) = command {
         val orb = snapshot.findOrb(instanceId) ?: return@command
         publish("已移走${name(orb.elementId)}。", state = snapshot.copy(activeOrbs = snapshot.activeOrbs - orb))
+    }
+
+    /**
+     * Auto-stock and periodically cycle the revolving planetary carousel without persisting to disk.
+     * Targets [targetCount] (default 6 out of 8) so 2 free slots always remain for Oracle/Codex/emitters,
+     * protects locked & next-milestone orbs, and ensures at least one craftable pair (including A + A
+     * duplicate self-pairs, prioritizing undiscovered recipe outputs).
+     */
+    fun cycleCarouselOrbs(
+        lockedInstanceIds: Set<String> = emptySet(),
+        targetCount: Int = 6,
+        replaceCount: Int = 2,
+        seed: Long = 0L,
+    ): Boolean = command {
+        val state = snapshot
+        if (state.isDemoSession || state.showFinale) return@command false
+        val desired = targetCount.coerceIn(0, ORB_LIMIT)
+        if (desired == 0 || state.discoveredIds.isEmpty()) return@command false
+
+        val discovered = state.discoveredIds
+        val nextMilestone = catalog.nextMilestoneAfter(state.completedMilestones)
+        val effectiveSeed = if (seed != 0L) seed else (++carouselCycleCounter * 6364136223846793005L + state.revision)
+        val rng = Random(effectiveSeed)
+        val nextOrbs = state.activeOrbs.toMutableList()
+        val removedElementIds = mutableSetOf<String>()
+
+        fun hasPair(orbs: List<OrbInstance>, undiscoveredOnly: Boolean): Boolean {
+            for (i in orbs.indices) {
+                for (j in i + 1 until orbs.size) {
+                    val recipe = catalog.lookup(orbs[i].elementId, orbs[j].elementId) ?: continue
+                    if (!undiscoveredOnly || recipe.result !in discovered) return true
+                }
+            }
+            return false
+        }
+
+        fun hasSelfPair(orbs: List<OrbInstance>, undiscoveredOnly: Boolean): Boolean {
+            val counts = mutableMapOf<String, Int>()
+            for (orb in orbs) counts[orb.elementId] = (counts[orb.elementId] ?: 0) + 1
+            return counts.any { (id, count) ->
+                if (count < 2) return@any false
+                val recipe = catalog.lookup(id, id) ?: return@any false
+                !undiscoveredOnly || recipe.result !in discovered
+            }
+        }
+
+        // Step 1: When stocked and periodic cycling is requested, retire up to replaceCount unlocked, non-milestone orbs.
+        if (replaceCount > 0 && nextOrbs.size >= desired) {
+            val removable = nextOrbs.filter {
+                it.instanceId !in lockedInstanceIds && it.elementId != nextMilestone
+            }
+            val toRemove = minOf(replaceCount, removable.size)
+            if (toRemove > 0) {
+                val counts = removable.groupingBy { it.elementId }.eachCount()
+                val ordered = removable.sortedWith(
+                    compareByDescending<OrbInstance> { (counts[it.elementId] ?: 0) > 1 }
+                        .thenBy { it.instanceId }
+                )
+                val startOffset = if (ordered.size > toRemove) rng.nextInt(ordered.size) else 0
+                val picked = ArrayList<OrbInstance>(toRemove)
+                for (k in 0 until toRemove) {
+                    picked.add(ordered[(startOffset + k) % ordered.size])
+                }
+                for (orb in picked) {
+                    nextOrbs.remove(orb)
+                    removedElementIds.add(orb.elementId)
+                }
+            }
+        }
+
+        val craftableRecipes = catalog.recipes.filter { it.a in discovered && it.b in discovered }
+        val undiscoveredRecipes = craftableRecipes.filter { it.result !in discovered }
+        val selfPairRecipes = craftableRecipes.filter { it.a == it.b }
+        val undiscoveredSelfPairs = selfPairRecipes.filter { it.result !in discovered }
+        val discoveredList = discovered.toList()
+
+        fun pickCandidate(slotsRemainingAfterThis: Int): String {
+            val presentCounts = mutableMapOf<String, Int>()
+            for (orb in nextOrbs) presentCounts[orb.elementId] = (presentCounts[orb.elementId] ?: 0) + 1
+
+            // 1. On cold start with only the 4 base elements, populate all 4 basics first if slots allow.
+            if (discovered == BASE_IDS) {
+                val missingBase = BASE_IDS.firstOrNull { (presentCounts[it] ?: 0) == 0 }
+                if (missingBase != null) return missingBase
+            }
+
+            // 2. Guarantee at least one craftable pair (prioritizing undiscovered recipe outputs).
+            if (!hasPair(nextOrbs, undiscoveredOnly = true) && undiscoveredRecipes.isNotEmpty()) {
+                val completions = ArrayList<String>()
+                for (r in undiscoveredRecipes) {
+                    val countA = presentCounts[r.a] ?: 0
+                    val countB = presentCounts[r.b] ?: 0
+                    if (r.a == r.b) {
+                        if (countA == 1) completions.add(r.a)
+                    } else {
+                        if (countA > 0 && countB == 0) completions.add(r.b)
+                        if (countB > 0 && countA == 0) completions.add(r.a)
+                    }
+                }
+                if (completions.isNotEmpty()) {
+                    return completions[rng.nextInt(completions.size)]
+                }
+                if (slotsRemainingAfterThis >= 1) {
+                    val seedRecipe = undiscoveredRecipes[rng.nextInt(undiscoveredRecipes.size)]
+                    return seedRecipe.a
+                }
+            }
+
+            // 3. Encourage an A + A duplicate self-pair when undiscovered self-pairs exist.
+            if (!hasSelfPair(nextOrbs, undiscoveredOnly = true) && undiscoveredSelfPairs.isNotEmpty()) {
+                val readySelf = undiscoveredSelfPairs.filter { (presentCounts[it.a] ?: 0) == 1 }
+                if (readySelf.isNotEmpty()) {
+                    return readySelf[rng.nextInt(readySelf.size)].a
+                }
+                if (slotsRemainingAfterThis >= 1) {
+                    return undiscoveredSelfPairs[rng.nextInt(undiscoveredSelfPairs.size)].a
+                }
+            }
+
+            // 4. If all recipes are already discovered, still guarantee at least one valid craftable pair.
+            if (!hasPair(nextOrbs, undiscoveredOnly = false) && craftableRecipes.isNotEmpty()) {
+                val completions = ArrayList<String>()
+                for (r in craftableRecipes) {
+                    val countA = presentCounts[r.a] ?: 0
+                    val countB = presentCounts[r.b] ?: 0
+                    if (r.a == r.b) {
+                        if (countA == 1) completions.add(r.a)
+                    } else {
+                        if (countA > 0 && countB == 0) completions.add(r.b)
+                        if (countB > 0 && countA == 0) completions.add(r.a)
+                    }
+                }
+                if (completions.isNotEmpty()) {
+                    return completions[rng.nextInt(completions.size)]
+                }
+                if (slotsRemainingAfterThis >= 1) {
+                    return craftableRecipes[rng.nextInt(craftableRecipes.size)].a
+                }
+            }
+
+            // 5. Prefer fresh discovered ingredients that pair with existing orbs for undiscovered recipes.
+            val freshUndiscoveredPartners = undiscoveredRecipes.flatMap { r ->
+                val list = ArrayList<String>(2)
+                if (r.a == r.b) {
+                    if ((presentCounts[r.a] ?: 0) == 1) list.add(r.a)
+                } else {
+                    if ((presentCounts[r.a] ?: 0) > 0 && (presentCounts[r.b] ?: 0) == 0 && r.b !in removedElementIds) {
+                        list.add(r.b)
+                    }
+                    if ((presentCounts[r.b] ?: 0) > 0 && (presentCounts[r.a] ?: 0) == 0 && r.a !in removedElementIds) {
+                        list.add(r.a)
+                    }
+                }
+                list
+            }
+            if (freshUndiscoveredPartners.isNotEmpty()) {
+                return freshUndiscoveredPartners[rng.nextInt(freshUndiscoveredPartners.size)]
+            }
+
+            // 6. Fresh elements not currently on table and not just removed.
+            val fresh = discoveredList.filter { (presentCounts[it] ?: 0) == 0 && it !in removedElementIds }
+            if (fresh.isNotEmpty()) return fresh[rng.nextInt(fresh.size)]
+
+            val notOnTable = discoveredList.filter { (presentCounts[it] ?: 0) == 0 }
+            if (notOnTable.isNotEmpty()) return notOnTable[rng.nextInt(notOnTable.size)]
+
+            // 7. When all discovered elements are already on table, prefer a second copy for an A + A self-pair.
+            val extraSelf = undiscoveredSelfPairs.filter { (presentCounts[it.a] ?: 0) == 1 }
+            if (extraSelf.isNotEmpty()) return extraSelf[rng.nextInt(extraSelf.size)].a
+            val anySelf = selfPairRecipes.filter { (presentCounts[it.a] ?: 0) == 1 }
+            if (anySelf.isNotEmpty()) return anySelf[rng.nextInt(anySelf.size)].a
+
+            val minCount = discoveredList.minOf { presentCounts[it] ?: 0 }
+            val leastUsed = discoveredList.filter { (presentCounts[it] ?: 0) == minCount }
+            return leastUsed[rng.nextInt(leastUsed.size)]
+        }
+
+        // Step 2: Fill empty slots up to desired targetCount.
+        while (nextOrbs.size < desired) {
+            val freeSlot = (0 until ORB_LIMIT).firstOrNull { idx -> nextOrbs.none { it.slotIndex == idx } } ?: break
+            val slotsRemainingAfterThis = desired - nextOrbs.size - 1
+            val elementId = pickCandidate(slotsRemainingAfterThis)
+            nextOrbs.add(newOrb(elementId, freeSlot))
+        }
+
+        if (nextOrbs == state.activeOrbs) return@command false
+        publish(
+            message = state.statusMessage,
+            event = null,
+            state = state.copy(activeOrbs = nextOrbs),
+            persist = false,
+        )
+        true
     }
 
     fun clearTable() = command {

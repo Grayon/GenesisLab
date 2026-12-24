@@ -1,5 +1,7 @@
 package com.genesislab.spatial.spatial
 
+import android.content.Context
+import android.content.pm.PackageManager
 import android.content.res.AssetManager
 import android.os.Handler
 import android.os.Looper
@@ -15,6 +17,7 @@ import com.genesislab.spatial.core.observeOnMain
 import com.pico.spatial.core.container.SpatialViewContent
 import com.pico.spatial.core.ecs.AccessibilityComponent
 import com.pico.spatial.core.ecs.Entity
+import com.pico.spatial.core.ecs.OpacityControllerComponent
 import com.pico.spatial.core.ecs.ViewCoordinateSpace
 import com.pico.spatial.core.math.EulerAngles
 import com.pico.spatial.core.math.Quat
@@ -46,8 +49,22 @@ private const val INJECT = 0.28f
 private const val MIN_SCALE = 0.72f
 private const val MAX_SCALE = 1.42f
 private const val UNFOLD_SCALE = 1.26f
+private const val HAND_TRACKING_PERMISSION = "com.picovr.permission.HAND_TRACKING"
+private const val CAROUSEL_IDLE_SPEED = 0.2094395f // 12 deg/s
+private const val CAROUSEL_SELECTED_SPEED = 0.06981317f // 4 deg/s
+private const val CAROUSEL_CYCLE_SECONDS = 10f
+private const val CAROUSEL_REPLENISH_SECONDS = 1.2f
+private const val CAROUSEL_LOW_STOCK = 4
+private const val CAROUSEL_STOCK_TARGET = 6
+private val RECYCLE_BIN_LOCAL = Vector3(RECYCLE_BIN_LOCAL_VEC.x, RECYCLE_BIN_LOCAL_VEC.y, RECYCLE_BIN_LOCAL_VEC.z)
 private val operationSequence = AtomicLong()
 private val spin = Array(1440) { EulerAngles(0f, it * 0.25f, 0f) }
+private val carouselOrbit = Array(1440) { i ->
+    val a = i * TAU / 1440f
+    Vector3(CAROUSEL_RADIUS * sin(a), CAROUSEL_Y, CAROUSEL_RADIUS * cos(a))
+}
+private val vortexScales = samples(65) { uniform(1f + 0.26f * it) }
+private val vortexTilt = EulerAngles(14f, 0f, 0f)
 // Emitters read left to right. The corresponding front slots fill from the centre out.
 private val emitterSlots = intArrayOf(2, 0, 1, 3)
 private val deskSizes = samples(701) { uniform(BASE_SCALE * (MIN_SCALE + (MAX_SCALE - MIN_SCALE) * it)) }
@@ -98,43 +115,53 @@ private val InteractionKind.remote get() = this == InteractionKind.GazePinch || 
 
 private enum class HandSide { LEFT, RIGHT }
 
+private class HandSample(
+    val pos: Vector3?,
+    val pinchScore: Float,
+    val isPinching: Boolean,
+)
+
 private class TrackedHandState(
     val leftPos: Vector3?,
     val leftPinch: Float,
+    val leftPinching: Boolean,
     val rightPos: Vector3?,
     val rightPinch: Float,
+    val rightPinching: Boolean,
 )
 
-private fun extractHandWorldPos(pose: HandPose?, pinch: HandPinch?): Pair<Vector3?, Float> {
+private fun extractHandSample(pose: HandPose?, pinch: HandPinch?): HandSample {
     val pinchScore = if (pinch != null && pinch.isReady && pinch.pinchValue.isFinite()) pinch.pinchValue else 0f
-    if (pinch != null && pinch.isReady && pinchScore >= 0.5f) {
-        val pos = pinch.pinchPose.position
-        if (isFiniteNonZero(pos)) return pos to pinchScore
-    }
-    val joints = pose?.handJoints ?: return null to 0f
+    val pinchByScore = pinch != null && pinch.isReady && pinchScore >= 0.52f
     var thumbTip: Vector3? = null
     var indexTip: Vector3? = null
     var palm: Vector3? = null
     var wrist: Vector3? = null
-    for (i in joints.indices) {
-        val joint = joints[i]
-        val pos = joint.position
-        if (!isFiniteNonZero(pos)) continue
-        when (joint.index) {
-            HandJoint.Index.THUMB_TIP -> thumbTip = pos
-            HandJoint.Index.INDEX_TIP -> indexTip = pos
-            HandJoint.Index.PALM -> palm = pos
-            HandJoint.Index.WRIST -> wrist = pos
-            else -> Unit
+    val joints = pose?.handJoints
+    if (joints != null) {
+        for (i in joints.indices) {
+            val joint = joints[i]
+            val pos = joint.position
+            if (!isFiniteNonZero(pos)) continue
+            when (joint.index) {
+                HandJoint.Index.THUMB_TIP -> thumbTip = pos
+                HandJoint.Index.INDEX_TIP -> indexTip = pos
+                HandJoint.Index.PALM -> palm = pos
+                HandJoint.Index.WRIST -> wrist = pos
+                else -> Unit
+            }
         }
     }
+    val pinchByTips = thumbTip != null && indexTip != null && distance(thumbTip, indexTip) <= 0.042f
+    val isPinching = pinchByScore || pinchByTips
     val chosen = when {
+        pinchByScore && isFiniteNonZero(pinch.pinchPose.position) -> pinch.pinchPose.position
         thumbTip != null && indexTip != null -> midpoint(thumbTip, indexTip)
         palm != null -> palm
         wrist != null -> wrist
         else -> null
     }
-    return chosen to pinchScore
+    return HandSample(chosen, pinchScore, isPinching)
 }
 
 private fun distance(a: Vector3, b: Vector3): Float {
@@ -154,13 +181,6 @@ private fun arc(start: Vector3, end: Vector3, height: Float, shake: Float = 0f) 
         start.y + (end.y - start.y) * u + 4f * height * t * (1f - t),
         start.z + (end.z - start.z) * u,
     )
-}
-
-private fun slotPosition(slot: Int): Vector3 {
-    // Alternate from the centre, outside both the 130 mm magnet and the expanded star tracks.
-    // Raise the closest slots so their lower halos clear the dock, then curl back at the ends.
-    val x = (slot / 2 + 0.5f) * 0.14f * if (slot % 2 == 0) -1f else 1f
-    return Vector3(x, 0.132f - 0.10f * x*x, SLOT_FRONT - 0.95f * x*x)
 }
 
 /** Bake translations at creation, then index immutable SDK values from the ECS loop. */
@@ -184,23 +204,23 @@ private class CrystalMotion(
 }
 
 @MainThread
-private class OrbBody(val orb: OrbInstance, val node: Node, val slot: Vector3) {
-    val motion = CrystalMotion(node, slot, orb.slotIndex * 1.7f)
+private class OrbBody(val orb: OrbInstance, val node: Node, val visualNode: Node) {
+    val motion = CrystalMotion(visualNode, ORIGIN, orb.slotIndex * 1.7f)
     var load: Job? = null
     var flame: LivingFlameRig? = null
     var returning: Array<Vector3>? = null
     var age = 0f
 
-    fun returnHome(shake: Float = 0f) {
-        returning = arc(node.position, slot, 0.032f, shake)
+    fun returnHome(target: Vector3, shake: Float = 0f) {
+        returning = arc(node.position, target, 0.032f, shake)
         age = 0f
     }
 
-    fun frame(dt: Float) {
+    fun frame(dt: Float, liveSlot: Vector3) {
         val path = returning ?: return
         age += dt / 0.34f
         if (age >= 1f) {
-            node.place(slot)
+            node.place(liveSlot)
             returning = null
         } else node.place(path.at(age))
     }
@@ -221,6 +241,7 @@ private class PendingPointer(
 ) {
     var last = down
     var active = false
+    var seen = true
 }
 
 private class DeskMove(val pointerId: Long, val kind: InteractionKind) : InputOwner
@@ -238,6 +259,7 @@ private class MultiGrab : InputOwner {
     var partner: OrbBody? = null
     var strong = false
     var world = false
+    var recycleBody: OrbBody? = null
 }
 
 private class Commit(
@@ -257,6 +279,7 @@ private class Commit(
 @MainThread
 internal class GenesisSceneController(
     private val content: SpatialViewContent,
+    private val appContext: Context,
     assets: AssetManager,
     private val dockHeightMetres: Float,
     private val captionHeightMetres: Float,
@@ -274,6 +297,9 @@ internal class GenesisSceneController(
     private val firstPose = AtomicReference<HMDPose?>()
     @Volatile private var latestPose: HMDPose? = null
     @Volatile private var latestHands: TrackedHandState? = null
+    private var handListenerRegistered = false
+    private var lastHandPermGranted = false
+    private var handRetryTimer = 0f
     private val listener = object : DataProvider.DataListener<HMDTrackingData> {
         override fun onProvideData(data: HMDTrackingData) {
             // Tracking thread. Publish only immutable tracking data, never touch the scene here.
@@ -288,10 +314,13 @@ internal class GenesisSceneController(
     private val handListener = object : DataProvider.DataListener<HandTrackingData> {
         override fun onProvideData(data: HandTrackingData) {
             // Tracking thread. Never call HandPose.joint() (can throw) and never touch ECS here.
-            val (leftPos, leftPinch) = extractHandWorldPos(data.left, data.leftPinch)
-            val (rightPos, rightPinch) = extractHandWorldPos(data.right, data.rightPinch)
-            if (leftPos != null || rightPos != null) {
-                latestHands = TrackedHandState(leftPos, leftPinch, rightPos, rightPinch)
+            val left = extractHandSample(data.left, data.leftPinch)
+            val right = extractHandSample(data.right, data.rightPinch)
+            if (left.pos != null || right.pos != null) {
+                latestHands = TrackedHandState(
+                    left.pos, left.pinchScore, left.isPinching,
+                    right.pos, right.pinchScore, right.isPinching,
+                )
             }
         }
     }
@@ -302,7 +331,19 @@ internal class GenesisSceneController(
     private var alignedUntil = 0f
     private val desk = root.child("desk_root")
     private val moveHandle = desk.entity.child("workbench_move_handle", Vector3(0f, HANDLE_Y, HANDLE_Z))
+    private val recycleVortex = desk.entity.child("recycle_vortex", RECYCLE_BIN_LOCAL)
+    private var recycleVortexSwirl: Node? = null
+    private var recycleVortexCore: Node? = null
+    private var carouselTrackOuter: Node? = null
+    private var carouselTrackAccent: Node? = null
+    private var carouselAngle = 0f
+    private var carouselSpeed = CAROUSEL_IDLE_SPEED
+    private var carouselTimer = 0f
+    private var carouselPendingReplace = 0
+    private var carouselCycleQueued = false
+    private var vortexHover = 0f
     private val pointers = mutableMapOf<Long, PendingPointer>()
+    private val orphanIds = ArrayList<Long>(4)
     private val releaseCooldowns = mutableMapOf<Long, Long>()
     private val world: MicroWorld
     private val effectsLayer: Node
@@ -352,6 +393,41 @@ internal class GenesisSceneController(
         }
     }
 
+    private fun hasHandTrackingPermission(): Boolean = try {
+        appContext.checkSelfPermission(HAND_TRACKING_PERMISSION) == PackageManager.PERMISSION_GRANTED
+    } catch (_: Throwable) {
+        false
+    }
+
+    private fun ensureHandTrackingStarted() {
+        if (closed) return
+        val granted = hasHandTrackingPermission()
+        lastHandPermGranted = granted
+        if (!granted) return
+        if (!handListenerRegistered) {
+            try {
+                handProvider.addListener(handListener)
+                handListenerRegistered = true
+            } catch (failure: Throwable) {
+                Log.w("GenesisScene", "Hand tracking listener unavailable", failure)
+                return
+            }
+        }
+        val state = try { handProvider.state } catch (_: Throwable) { null }
+        if (state != DataProvider.State.STARTED) {
+            try {
+                handProvider.start()
+            } catch (failure: Throwable) {
+                Log.w("GenesisScene", "Hand tracking unavailable; using chest fallback", failure)
+            }
+        }
+    }
+
+    private fun slotOrbitPosition(slotIndex: Int): Vector3 {
+        val raw = (((carouselAngle / TAU) + slotIndex / 8f) % 1f + 1f) % 1f
+        return carouselOrbit[(raw * carouselOrbit.size).toInt() % carouselOrbit.size]
+    }
+
     fun start(dock: Entity?, caption: Entity?) {
         content.addEntity(root)
         dock?.let { dockNode = panel(it, "dock", "实验台快捷操作") }
@@ -361,10 +437,7 @@ internal class GenesisSceneController(
             hmdProvider.addListener(listener)
             hmdProvider.start()
         }.onFailure { Log.w("GenesisScene", "Using default eye height", it) }
-        runCatching {
-            handProvider.addListener(handListener)
-            handProvider.start()
-        }.onFailure { Log.w("GenesisScene", "Hand tracking unavailable; using chest fallback", it) }
+        ensureHandTrackingStarted()
         resources.model(moveHandle.entity, "grip_bar", Geometry.BOX, AQUA, 1f)
             .scale(Vector3(0.22f, 0.014f, 2f * HANDLE_CAP_RADIUS))
         for (i in 0..1) {
@@ -373,6 +446,25 @@ internal class GenesisSceneController(
         }
         resources.boxHitTarget(moveHandle, Vector3(0.24f, HANDLE_HIT_HEIGHT, HANDLE_HIT_DEPTH),
             "拖动移动实验台", hover = true)
+        carouselTrackOuter = resources.model(
+            desk.entity, "carousel_orbit_track", Geometry.RING, AQUA, CAROUSEL_RADIUS,
+            Vector3(0f, CAROUSEL_TRACK_Y, 0f), translucent = true,
+        ).also { it.entity.components.set(OpacityControllerComponent(0.32f)) }
+        carouselTrackAccent = resources.model(
+            desk.entity, "carousel_orbit_accent", Geometry.RING, GOLD, CAROUSEL_RADIUS - 0.012f,
+            Vector3(0f, CAROUSEL_TRACK_Y - 0.004f, 0f), translucent = true,
+        ).also { it.entity.components.set(OpacityControllerComponent(0.24f)) }
+        resources.model(recycleVortex.entity, "recycle_vortex_rim", Geometry.RING, GOLD, 0.078f)
+        val swirl = recycleVortex.entity.child("recycle_vortex_swirl")
+        resources.model(swirl.entity, "recycle_vortex_glow", Geometry.HALO_GLOW, VIOLET, 0.062f, translucent = true)
+            .also { it.rotate(vortexTilt) }
+        resources.model(swirl.entity, "recycle_vortex_inner", Geometry.RING, AQUA, 0.048f, translucent = true)
+            .also { it.rotate(EulerAngles(-12f, 0f, 0f)) }
+        recycleVortexSwirl = swirl
+        recycleVortexCore = resources.model(recycleVortex.entity, "recycle_vortex_core", Geometry.JEWEL, VIOLET, 0.016f)
+        recycleVortex.entity.components.set(
+            AccessibilityComponent("炼金回收星璇，拖入元素球即可移走", "").apply { isAccessibilityElement = true }
+        )
         clickable(world.core, "投入所选元素", permanent = true)
         BASE_IDS.forEachIndexed { i, id ->
             // generate_models.workbench: around(8, pi/8)[:4], radius 301 mm, rim top 39 mm.
@@ -397,6 +489,9 @@ internal class GenesisSceneController(
             clickable(emitter, "取出${def.nameZh}", permanent = true)
         }
         unsubscribe = store.observeOnMain(::sync)
+        if (!store.snapshot.isDemoSession && !store.snapshot.showFinale && store.snapshot.activeOrbs.isEmpty()) {
+            store.cycleCarouselOrbs(lockedInstanceIds = emptySet(), targetCount = CAROUSEL_STOCK_TARGET, replaceCount = 0)
+        }
         GenesisEcsSystem.attach(this)
         scope.launch { world.load() }
     }
@@ -458,22 +553,23 @@ internal class GenesisSceneController(
     }
 
     private fun spawn(orb: OrbInstance, from: Vector3?) {
-        val slot = slotPosition(orb.slotIndex)
+        val slot = slotOrbitPosition(orb.slotIndex)
         val node = desk.entity.child(orb.instanceId, from ?: slot)
+        val visualNode = node.entity.child("visual_${orb.instanceId}")
         val def = store.catalog.elements.getValue(orb.elementId)
-        val body = OrbBody(orb, node, slot)
+        val body = OrbBody(orb, node, visualNode)
         bodies[orb.slotIndex] = body
         resources.hitTarget(node, 0.046f, "${def.nameZh}，第${orb.slotIndex + 1}槽")
         if (orb.elementId == "fire") {
             body.flame = LivingFlameRig(
-                node.entity, "orb_living_flame_${orb.slotIndex}", resources.flameResources(),
+                visualNode.entity, "orb_living_flame_${orb.slotIndex}", resources.flameResources(),
                 Vector3(0f, -0.042f, 0f), scale = 0.080f, seed = orb.slotIndex * 0.73f + 0.4f,
             )
         } else {
-            body.load = visual(node, def)
+            body.load = visual(visualNode, def)
             body.flame = when (orb.elementId) {
                 "lava", "campfire", "volcano" -> LivingFlameRig(
-                    node.entity, "orb_living_flame_${orb.slotIndex}", resources.flameResources(),
+                    visualNode.entity, "orb_living_flame_${orb.slotIndex}", resources.flameResources(),
                     Vector3(0f, 0.008f, 0f), scale = 0.046f, seed = orb.slotIndex * 0.91f + 0.8f,
                 )
                 else -> null
@@ -482,7 +578,7 @@ internal class GenesisSceneController(
         node.entity.components[AccessibilityComponent::class.java]?.value =
             if (store.snapshot.isDemoSession) "演示中" else "可选取"
         clickable(node, "选择或合成${def.nameZh}")
-        if (from != null) body.returnHome()
+        if (from != null) body.returnHome(slot)
     }
 
     private fun remove(body: OrbBody) {
@@ -498,8 +594,8 @@ internal class GenesisSceneController(
     private fun playSynthesis(event: GameEvent.CombineSuccess): Vector3 {
         // Sample before removing the ingredients. Both the strike and the identity synthesis
         // layer inherit the desk pose, so the contact point stays in desk-local metres.
-        val a = body(event.first.instanceId)?.node?.position ?: slotPosition(event.first.slotIndex)
-        val b = body(event.second.instanceId)?.node?.position ?: slotPosition(event.second.slotIndex)
+        val a = body(event.first.instanceId)?.node?.position ?: slotOrbitPosition(event.first.slotIndex)
+        val b = body(event.second.instanceId)?.node?.position ?: slotOrbitPosition(event.second.slotIndex)
         val strikePoint = midpoint(a, b)
         val vfx = SynthesisVfx.forElement(event.result.elementId)
         val first = event.record.isFirstDiscovery
@@ -529,6 +625,11 @@ internal class GenesisSceneController(
             lightningStrike.reset()
             roomWeather.reset()
             select(null)
+            if (event is GameEvent.TableCleared) {
+                carouselTimer = -CAROUSEL_CYCLE_SECONDS
+            } else if (!continuing) {
+                carouselTimer = 0f
+            }
             for (sculpture in sculptures) {
                 sculpture.node.entity.components[AccessibilityComponent::class.java]?.value =
                     if (state.isDemoSession) "演示中" else "可取出"
@@ -538,6 +639,10 @@ internal class GenesisSceneController(
             state.discoveredIds != previous.discoveredIds) ui.hintRevealLevel = 0
         if (event is GameEvent.WorldEvolved || event is GameEvent.BonusWorldEffectActivated ||
             (event is GameEvent.FinaleTriggered && previous?.worldStage != state.worldStage)) effects.evolve()
+        if (event is GameEvent.CombineSuccess || event is GameEvent.WorldEvolved ||
+            event is GameEvent.BonusWorldEffectActivated) {
+            if (carouselTimer >= 0f) carouselTimer = 0f
+        }
         roomWeather.setFinale(state.showFinale)
         val point = success?.let { playSynthesis(it) }
 
@@ -574,14 +679,17 @@ internal class GenesisSceneController(
         }
         dockNode?.show(!state.showFinale)
         finalePanel?.show(state.showFinale)
+        recycleVortex.show(!state.showFinale)
+        carouselTrackOuter?.show(!state.showFinale)
+        carouselTrackAccent?.show(!state.showFinale)
         world.core.entity.components[AccessibilityComponent::class.java]?.value =
             WorldStage.entries[state.worldStage].titleZh
         when (event) {
-            is GameEvent.OrbSpawned -> audio.play(Cue.SPAWN, bodies[event.orb.slotIndex]?.slot?.x ?: 0f)
+            is GameEvent.OrbSpawned -> audio.play(Cue.SPAWN, bodies[event.orb.slotIndex]?.node?.position?.x ?: 0f)
             is GameEvent.CombineRejected -> {
                 audio.play(Cue.REJECT)
-                body(event.instanceA)?.returnHome(-0.027f)
-                body(event.instanceB)?.returnHome(0.027f)
+                body(event.instanceA)?.let { it.returnHome(slotOrbitPosition(it.orb.slotIndex), -0.027f) }
+                body(event.instanceB)?.let { it.returnHome(slotOrbitPosition(it.orb.slotIndex), 0.027f) }
             }
             is GameEvent.WorldEvolved -> audio.play(Cue.EVOLVE)
             is GameEvent.BonusWorldEffectActivated -> audio.play(Cue.BONUS)
@@ -709,7 +817,7 @@ internal class GenesisSceneController(
             tapped === selected -> select(null)
             selected == null -> {
                 tapped.returning = null
-                tapped.node.place(tapped.slot)
+                tapped.node.place(slotOrbitPosition(tapped.orb.slotIndex))
                 select(tapped)
             }
             else -> fly(selected, tapped, dragged = false)
@@ -761,10 +869,10 @@ internal class GenesisSceneController(
 
     private fun selectHandForGaze(excluded: HandSide?): Pair<HandSide, Vec3>? {
         val state = latestHands ?: return null
-        val leftRoot = if (excluded != HandSide.LEFT && state.leftPos != null) {
+        val leftRoot = if (excluded != HandSide.LEFT && state.leftPinching && state.leftPos != null) {
             worldHandToRootLocal(state.leftPos).takeIf(::isValidTrackedHandRoot)
         } else null
-        val rightRoot = if (excluded != HandSide.RIGHT && state.rightPos != null) {
+        val rightRoot = if (excluded != HandSide.RIGHT && state.rightPinching && state.rightPos != null) {
             worldHandToRootLocal(state.rightPos).takeIf(::isValidTrackedHandRoot)
         } else null
         return when {
@@ -778,15 +886,17 @@ internal class GenesisSceneController(
 
     private fun releaseCooldownUntil(entityId: Long): Long = releaseCooldowns[entityId] ?: 0L
 
-    /** Unified pointer stream: Poke guard, Poke->DirectPinch transition, tap, dual-hand grab, and GazePinch pull. */
+    /** Unified pointer stream: Poke guard, Poke<->DirectPinch transitions, tap, dual-hand grab, GazePinch pull, and orphan cleanup. */
     fun onPointerEvent(events: List<SpatialPointerInfo>): Boolean {
         if (closed || store.snapshot.isDemoSession || owner is Scaling || owner is Commit) return false
         val nowMs = SystemClock.uptimeMillis()
         var consumed = false
         var moved = false
+        for (p in pointers.values) p.seen = false
         for (event in events) {
             val id = event.pointerId.value
             val existing = pointers[id]
+            if (existing != null) existing.seen = true
             if (event.isDownEvent() || (existing == null && event.pressed && !event.isUpEvent())) {
                 val target = event.targetedEntity ?: continue
                 if (!isInteractiveTarget(target) || id in pointers) continue
@@ -799,16 +909,40 @@ internal class GenesisSceneController(
                 if (event.isDownEvent()) continue
             }
             val pointer = pointers[id] ?: continue
+            pointer.seen = true
             if (pointer.active) consumed = true
             if (event.isUpEvent() || !event.pressed) continue
             val p = event.position3D
             val pos = Vec3(p.x, p.y, p.z)
             if (!pos.finite()) continue
             if (event.kind == InteractionKind.Poke) {
-                if (!pointer.active) {
+                if (pointer.active) {
+                    // Opening thumb+index inside an orb/handle collider switches DirectPinch -> Poke while pressed:
+                    // immediately release the active grab and return to Poke hover state.
+                    pointer.active = false
+                    pointer.sawPinch = false
+                    pointer.kind = InteractionKind.Poke
                     pointer.down = pos
                     pointer.last = pos
-                    pointer.pinchStartMs = nowMs
+                    pointer.pinchStartMs = 0L
+                    consumed = true
+                    releasePointer(pointer.pointerId, cancel = false, nowMs = nowMs)
+                } else {
+                    if (pointer.sawPinch) {
+                        val durationMs = (nowMs - pointer.pinchStartMs).coerceAtLeast(1L)
+                        if (owner === Idle &&
+                            isTapRelease(active = false, sawPinch = true, durationMs = durationMs) &&
+                            !isInReleaseCooldown(nowMs, suppressTapUntil) &&
+                            !isInReleaseCooldown(nowMs, releaseCooldownUntil(pointer.target.id))
+                        ) {
+                            if (tap(pointer.target)) consumed = true
+                        }
+                    }
+                    pointer.sawPinch = false
+                    pointer.kind = InteractionKind.Poke
+                    pointer.down = pos
+                    pointer.last = pos
+                    pointer.pinchStartMs = 0L
                 }
                 continue
             }
@@ -880,6 +1014,20 @@ internal class GenesisSceneController(
                 }
             }
         }
+        // Per-batch reconciliation: release any orphan pointer dropped from events due to tracking loss.
+        if (pointers.isNotEmpty()) {
+            orphanIds.clear()
+            for (p in pointers.values) {
+                if (!p.seen) orphanIds.add(p.pointerId)
+            }
+            for (i in orphanIds.indices) {
+                val orphan = pointers.remove(orphanIds[i]) ?: continue
+                if (orphan.active) {
+                    consumed = true
+                    releasePointer(orphan.pointerId, cancel = false, nowMs = nowMs)
+                }
+            }
+        }
         return consumed
     }
 
@@ -943,7 +1091,8 @@ internal class GenesisSceneController(
             val gaze = grab.gazePull
             val delta = if (gaze != null) {
                 var live = liveHandRoot(grab.handSide)
-                if (live == null) {
+                // Lock handSide once assigned: never switch to the opposite hand mid-grab if camera loses view briefly.
+                if (grab.handSide == null) {
                     val found = selectHandForGaze(other?.handSide)
                     if (found != null) {
                         grab.handSide = found.first
@@ -990,9 +1139,17 @@ internal class GenesisSceneController(
         }
         input.partner = nearest
         input.strong = strong
-        input.world = second == null && nearest == null && distance(p, CORE) < INJECT
+        val recycleBody = when {
+            nearest != null -> null
+            distance(p, RECYCLE_BIN_LOCAL) <= RECYCLE_CAPTURE_RADIUS -> first
+            second != null && distance(second.node.position, RECYCLE_BIN_LOCAL) <= RECYCLE_CAPTURE_RADIUS -> second
+            else -> null
+        }
+        input.recycleBody = recycleBody
+        input.world = second == null && nearest == null && recycleBody == null && distance(p, CORE) < INJECT
         effects.preview(p, nearest?.node?.position, input.world, strong)
         ui.interaction = when {
+            recycleBody != null -> "松手回收 · ${name(recycleBody)}"
             second != null && nearest != null -> "两手靠近合成 · ${name(first)} + ${name(nearest)}"
             second != null -> "两手靠近合成"
             nearest != null -> "松手合成 · ${name(first)} + ${name(nearest)}"
@@ -1014,13 +1171,21 @@ internal class GenesisSceneController(
         releaseCooldowns[released.node.entity.id] = nowMs + RELEASE_COOLDOWN_MS
         suppressTapUntil = nowMs + RELEASE_COOLDOWN_MS
         val other = input.hands.first?.body
+        if (!cancel && distance(released.node.position, RECYCLE_BIN_LOCAL) <= RECYCLE_CAPTURE_RADIUS) {
+            effects.combine(RECYCLE_BIN_LOCAL, first = false, tier = BurstTier.SUBTLE, primaryRgb = VIOLET, accentRgb = AQUA)
+            audio.play(Cue.SELECT, RECYCLE_BIN_LOCAL.x)
+            carouselTimer = -4.5f
+            store.removeOrb(released.orb.instanceId)
+            if (other == null) finishPointerDrag() else (owner as? MultiGrab)?.let { preview(it) }
+            return
+        }
         if (!cancel && other != null) {
             val d = distance(released.node.position, other.node.position)
             if (pairAction(d, releasing = true) == PairAction.FUSE) return fly(released, other, dragged = true)
         } else if (!cancel && (input.world || input.partner != null)) {
             return fly(released, input.partner, dragged = true)
         }
-        released.returnHome()
+        released.returnHome(slotOrbitPosition(released.orb.slotIndex))
         if (other == null) finishPointerDrag() else preview(input)
     }
 
@@ -1035,8 +1200,8 @@ internal class GenesisSceneController(
         if (closed) return
         val input = owner
         if (input is MultiGrab) {
-            input.hands.first?.body?.returnHome()
-            input.hands.second?.body?.returnHome()
+            input.hands.first?.body?.let { it.returnHome(slotOrbitPosition(it.orb.slotIndex)) }
+            input.hands.second?.body?.let { it.returnHome(slotOrbitPosition(it.orb.slotIndex)) }
         }
         if (input is MultiGrab || input is DeskMove) finishPointerDrag()
     }
@@ -1044,12 +1209,16 @@ internal class GenesisSceneController(
     private fun cancelInput() {
         cancelPointerDrags()
         handler.removeCallbacks(submit)
+        handler.removeCallbacks(carouselCycleRunnable)
+        carouselCycleQueued = false
         // A concurrent removal may invalidate only one participant.
         val input = owner
         if (input is Scaling) endScale()
         if (input is Commit) {
-            if (store.snapshot.contains(input.a)) input.a.returnHome()
-            if (input.b != null && store.snapshot.contains(input.b)) input.b.returnHome()
+            if (store.snapshot.contains(input.a)) input.a.returnHome(slotOrbitPosition(input.a.orb.slotIndex))
+            if (input.b != null && store.snapshot.contains(input.b)) {
+                input.b.returnHome(slotOrbitPosition(input.b.orb.slotIndex))
+            }
         }
         owner = Idle
         effects.clearPreview()
@@ -1082,13 +1251,34 @@ internal class GenesisSceneController(
         ui.interaction = null
         val accepted = if (command.b == null) {
             val event = store.injectIntoWorld(command.a.orb.instanceId, command.id)
-            if (body(command.a.orb.instanceId) === command.a) command.a.returnHome()
+            if (body(command.a.orb.instanceId) === command.a) {
+                command.a.returnHome(slotOrbitPosition(command.a.orb.slotIndex))
+            }
             event is GameEvent.WorldEvolved || event is GameEvent.FinaleTriggered ||
                 event is GameEvent.BonusWorldEffectActivated
         } else {
             store.combine(command.a.orb.instanceId, command.b.orb.instanceId, command.id) != null
         }
         command.completion?.complete(accepted)
+    }
+
+    // Run outside ECS traversal so Entity spawns/destroys never happen inside System.onUpdate.
+    private val carouselCycleRunnable = Runnable {
+        carouselCycleQueued = false
+        val state = store.snapshot
+        if (closed || owner !== Idle || pointers.isNotEmpty() || state.isDemoSession || state.showFinale) {
+            return@Runnable
+        }
+        val locked = HashSet<String>(ORB_LIMIT)
+        selection?.orb?.instanceId?.let { locked.add(it) }
+        for (body in bodies) {
+            if (body != null && body.returning != null) locked.add(body.orb.instanceId)
+        }
+        store.cycleCarouselOrbs(
+            lockedInstanceIds = locked,
+            targetCount = CAROUSEL_STOCK_TARGET,
+            replaceCount = carouselPendingReplace,
+        )
     }
 
     private fun applyDeskPose(dt: Float): Boolean {
@@ -1157,6 +1347,22 @@ internal class GenesisSceneController(
     fun frame(dt: Float) {
         if (closed) return
         time += dt
+        if (latestHands == null) {
+            handRetryTimer += dt
+            val retryInterval = if (!lastHandPermGranted) 0.5f else 1.5f
+            if (handRetryTimer >= retryInterval) {
+                handRetryTimer = 0f
+                val grantedNow = hasHandTrackingPermission()
+                if (grantedNow) {
+                    val justGranted = !lastHandPermGranted
+                    lastHandPermGranted = true
+                    val state = try { handProvider.state } catch (_: Throwable) { null }
+                    if (justGranted || state != DataProvider.State.STARTED) {
+                        ensureHandTrackingStarted()
+                    }
+                }
+            }
+        }
         if (seenRecenter != ui.recenterNonce) {
             seenRecenter = ui.recenterNonce
             recenterToHead()
@@ -1174,14 +1380,39 @@ internal class GenesisSceneController(
         if (ui.targetBright != bright) ui.targetBright = bright
         for (i in sculptures.indices) sculptures[i].frame(dt, time, bodies[emitterSlots[i]] != null)
         emitterFlame?.frame(time)
+
         val command = owner as? Commit
         val grabs = owner as? MultiGrab
+        val targetCarouselSpeed = when {
+            grabs != null || owner is DeskMove || command != null || pointers.isNotEmpty() -> 0f
+            selection != null -> CAROUSEL_SELECTED_SPEED
+            else -> CAROUSEL_IDLE_SPEED
+        }
+        carouselSpeed += (targetCarouselSpeed - carouselSpeed) * (1f - exp(-8f * dt))
+        carouselAngle = (carouselAngle + carouselSpeed * dt) % TAU
+
+        val vortexHot = grabs?.recycleBody != null
+        val nextVortexHover = (vortexHover + (if (vortexHot) 1f else -1f) * dt * 6f).coerceIn(0f, 1f)
+        if (nextVortexHover != vortexHover) {
+            vortexHover = nextVortexHover
+            recycleVortex.scale(vortexScales.at(vortexHover))
+        }
+        val swirlIdx = (((time * 0.24f) % 1f) * spin.size).toInt() % spin.size
+        val coreIdx = (((1f - (time * 0.36f) % 1f) % 1f) * spin.size).toInt() % spin.size
+        recycleVortexSwirl?.rotate(spin[swirlIdx])
+        recycleVortexCore?.rotate(spin[coreIdx])
+
         for (body in bodies) {
             if (body == null) continue
             body.flame?.frame(time)
             if (grabs?.hands?.holds(body) == true || body === command?.a || body === command?.b) continue
-            if (body.returning != null) body.frame(dt)
-            else body.motion.frame(dt, time, body === selection)
+            val liveSlot = slotOrbitPosition(body.orb.slotIndex)
+            if (body.returning != null) {
+                body.frame(dt, liveSlot)
+            } else {
+                body.node.place(liveSlot)
+                body.motion.frame(dt, time, body === selection)
+            }
         }
         selection?.let { effects.followSelection(it.node.position) }
         if (command != null && !command.queued) {
@@ -1193,11 +1424,33 @@ internal class GenesisSceneController(
                 handler.post(submit)
             }
         }
+
+        val state = last
+        if (state != null && !state.isDemoSession && !state.showFinale) {
+            if (carouselTimer < 0f) {
+                carouselTimer += dt
+            } else if (owner === Idle && pointers.isEmpty() && !carouselCycleQueued) {
+                carouselTimer += dt
+                val lowStock = state.activeOrbs.size < CAROUSEL_LOW_STOCK
+                if (lowStock && carouselTimer >= CAROUSEL_REPLENISH_SECONDS) {
+                    carouselTimer = 0f
+                    carouselPendingReplace = 0
+                    carouselCycleQueued = true
+                    handler.post(carouselCycleRunnable)
+                } else if (carouselTimer >= CAROUSEL_CYCLE_SECONDS) {
+                    carouselTimer = 0f
+                    carouselPendingReplace = 2
+                    carouselCycleQueued = true
+                    handler.post(carouselCycleRunnable)
+                }
+            }
+        }
+
         world.frame(dt, time)
         effects.frame(dt, time)
         lightningStrike.frame(dt)
         roomWeather.frame(dt, time)
-        if (last?.showFinale == true) positionCaption()
+        if (state?.showFinale == true) positionCaption()
     }
 
     fun close() {
@@ -1205,13 +1458,19 @@ internal class GenesisSceneController(
         closed = true
         runCatching { hmdProvider.removeListener(listener) }
         runCatching { hmdProvider.stop() }
-        runCatching { handProvider.removeListener(handListener) }
+        if (handListenerRegistered) {
+            runCatching { handProvider.removeListener(handListener) }
+            handListenerRegistered = false
+        }
         runCatching { handProvider.stop() }
         pointers.clear()
+        orphanIds.clear()
         releaseCooldowns.clear()
         unsubscribe?.invoke()
         unsubscribe = null
         handler.removeCallbacks(submit)
+        handler.removeCallbacks(carouselCycleRunnable)
+        carouselCycleQueued = false
         scope.cancel()
         if (store.snapshot.isDemoSession) GenesisRuntime.demo.exit()
         owner = Idle
@@ -1223,6 +1482,10 @@ internal class GenesisSceneController(
         }
         dockNode = null
         finalePanel = null
+        recycleVortexSwirl = null
+        recycleVortexCore = null
+        carouselTrackOuter = null
+        carouselTrackAccent = null
         ui.selectedOrbInstanceId = null
         ui.interaction = null
         try {

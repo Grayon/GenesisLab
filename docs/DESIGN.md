@@ -50,10 +50,10 @@
    - Dock 与右窗「控制」的「对齐身前」按最新有效姿态重新定位并清零三轴偏移，保留缩放。「台座复位」同时重置偏移和缩放，保留当前朝向。台沿下方横杆可拖动，右窗高度和远近每步 5 cm。放大时限制最近距离，避免前排球穿过眼平面。
 
 ### 2.2 手势输入与单鼠标全通关契约
-- **手势分工。** 在同一个 `SpatialView` 上仅为 `detectSpatialPointerEvent` 和 `detectSpatialScaleGesture` 分别注册两个独立的 `.pointerInput`（消除双识别器竞争）。`detectSpatialPointerEvent` 统一处理点选（`1–340 ms` 捏合释放）、`InteractionKind.Poke` 防误触与 `Poke → DirectPinch` 无缝过渡、180 ms 释放冷却，以及元素球、发射座与横杆的右手坐标系 `content.convertPosition` 3D 拖拽；`detectSpatialScaleGesture` 专用于世界核心双手缩放。
-- **输入所有权。** 每个指针独立判断拖动距离。直接抓取超过 14 mm、注视或射线捏合超过 10 mm 时开始消费事件。`MultiGrab` 最多持有两个不同的球，与 `DeskMove`、`Scaling`、`Commit` 互斥。取消时清理预览，提交时用唯一 `operationId` 去重。
-- **坐标与单位。** 像素位移转为米后翻转 Y 轴并消去根节点偏航。横杆沿根节点坐标移动，球的位移再除以台座缩放。台座局部距离小于 13 cm 时磁吸，小于 8.5 cm 时加强提示，双手持球相距小于 6.8 cm 时立即合成。单手投入世界的半径为 28 cm。
-- **远程眼追捏合（眼追抓过来）。** `GazePinch` 和 `RayBasedPinch` 仅在越过拖拽阈值（`18 mm`）后激活拉近，短捏仍保持清脆点选。接入 `HandTrackingProvider` 时，将实测捏合手位经 `root.convertPositionFrom` 映射到根坐标系安全前锥内，平滑卷入掌心（`1 - exp(-12 * dt)`）并改由实测手部位移 1:1 驱动（防止眼动扫视拽跑元素球）；无手追数据时在 `0.18 s` 内平稳滑入胸前安全区（`z = -0.48 m`，低于视线 `26 cm`），持球时在根坐标系保留至少 36 cm 眼部安全距离。
+- **手势分工。** 在同一个 `SpatialView` 上仅为 `detectSpatialPointerEvent` 和 `detectSpatialScaleGesture` 分别注册两个独立的 `.pointerInput`（消除双识别器竞争）。`detectSpatialPointerEvent` 统一处理点选（`1–340 ms` 捏合释放）、`InteractionKind.Poke` 防误触、`Poke ↔ DirectPinch` 双向无缝过渡（在碰撞体内松开拇指与食指切回 `Poke` 时立即释放抓取）、逐批 `seen` 指针核对清理孤儿指针、180 ms 释放冷却，以及元素球、发射座与横杆的右手坐标系 `content.convertPosition` 3D 拖拽；`detectSpatialScaleGesture` 专用于世界核心双手缩放。
+- **输入所有权。** 每个指针独立判断拖动距离。直接抓取超过 16 mm、注视或射线捏合超过 18 mm 时开始消费事件。`MultiGrab` 最多持有两个不同的球，与 `DeskMove`、`Scaling`、`Commit` 互斥。取消时清理预览，提交时用唯一 `operationId` 去重。
+- **坐标、轮盘与回收星璇。** 像素位移经 `convertPosition` 转为舞台米制并消去根节点偏航。8 槽元素球沿台座外围 `r = 0.395 m, y = 0.118 m` 行星轨道匀速旋转（闲置 `12°/s`、选中 `4°/s`、抓握时平滑刹停），自动常备 `6/8` 槽（保留 2 槽给神谕/图鉴/发射座）并每 10 秒智能轮换未锁定元素；右前方 `(0.49, 0.058, 0.16)` 挂载 3D 炼金回收星璇（捕获半径 `13 cm`），拖入松手即可回收单球。台座局部仅在实心岛盘（`r <= 0.36 m`）内约束 `local.y >= 0.042 m`，盘外允许坐姿低手位（`root.y 0.85..2.10 m`、`root.z <= -0.20 m`）并由 `36 cm` 眼部安全球兜底。
+- **远程眼追捏合（眼追抓过来）。** `GazePinch` 和 `RayBasedPinch` 仅在越过拖拽阈值（`18 mm`）后激活拉近，短捏仍保持清脆点选。接入 `HandTrackingProvider`（运行时授权后自动重连启动）并严格校验 `isPinching` 且中途锁定 `handSide`；拉近目标经 `presentInFrontOfHand` 落在捏合手指前方约 `15 cm`（距眼 `0.42..0.96 m`）后改由实测手部位移 1:1 驱动（防止透视手遮挡模型或眼动扫视拽跑元素球）；无手追数据时在 `0.18 s` 内平稳滑入胸前安全区（`z = -0.52 m`，低于视线 `24 cm`）。
 - **必保单指针通路（模拟器与无双手环境 100% 通关）**：
   1. **点选 A → 点选 B** 触发飞向合成（与拖拽释放共用同一 `Combine` 命令）。
   2. **点选 A → 点选微缩世界** 触发注入（与拖拽投放共用同一 `Inject` 命令）。

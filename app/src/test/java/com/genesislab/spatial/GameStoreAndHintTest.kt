@@ -339,6 +339,65 @@ class GameStoreAndHintTest {
         assertEquals(BASE_IDS, store.snapshot.discoveredIds)
     }
 
+    @Test
+    fun carouselAutoStocksSixOfEightWithSelfPairsProtectsLockedAndMilestoneAndSkipsDemo() {
+        val repo = CountingRepository()
+        store = GameStore(catalog, repo)
+        val initialSaves = repo.calls
+
+        // Initial auto-stock fills 6 of 8 slots (leaving 2 free slots for Oracle/Codex/emitters) without disk writes.
+        assertTrue(store.cycleCarouselOrbs(targetCount = 6, replaceCount = 0, seed = 42L))
+        val stocked = store.snapshot.activeOrbs
+        assertEquals(6, stocked.size)
+        assertEquals(6, stocked.map { it.slotIndex }.distinct().size)
+        assertTrue(stocked.map { it.elementId }.containsAll(BASE_IDS))
+        // Must include an A + A duplicate self-pair (e.g. water+water, fire+fire, or earth+earth) ready to craft!
+        val counts = stocked.groupingBy { it.elementId }.eachCount()
+        assertTrue(
+            "Expected at least one craftable A + A self-pair on initial carousel: $counts",
+            counts.any { (id, count) -> count >= 2 && catalog.lookup(id, id) != null },
+        )
+        // Oracle/Codex still have 2 free slots available.
+        assertNotEquals(null, store.spawnOrb("water"))
+        assertNotEquals(null, store.spawnOrb("fire"))
+        assertEquals(8, store.snapshot.activeOrbs.size)
+        store.awaitPendingSaves()
+        assertEquals(initialSaves, repo.calls)
+
+        // Single-orb removeOrb frees slot cleanly.
+        val toRecycle = store.snapshot.activeOrbs.last()
+        store.removeOrb(toRecycle.instanceId)
+        assertEquals(7, store.snapshot.activeOrbs.size)
+        assertFalse(store.snapshot.activeOrbs.any { it.instanceId == toRecycle.instanceId })
+
+        // Locked orbs and next milestone ("island" after injecting water) are never removed during periodic cycling.
+        store.clearTable()
+        inject(spawn("water")) // worldStage = 1, nextMilestone = "island"
+        craft("water", "earth") // mud
+        val island = craft("mud", "earth") // island (next milestone!)
+        val locked = spawn("fire")
+        assertTrue(store.cycleCarouselOrbs(lockedInstanceIds = setOf(locked.instanceId), targetCount = 6, replaceCount = 0, seed = 7L))
+        assertEquals(6, store.snapshot.activeOrbs.size)
+        repeat(6) { round ->
+            store.cycleCarouselOrbs(
+                lockedInstanceIds = setOf(locked.instanceId),
+                targetCount = 6,
+                replaceCount = 2,
+                seed = 100L + round,
+            )
+            val current = store.snapshot.activeOrbs
+            assertEquals(6, current.size)
+            assertTrue("Locked orb must survive cycling", current.any { it.instanceId == locked.instanceId })
+            assertTrue("Next milestone orb must survive cycling", current.any { it.instanceId == island.instanceId })
+        }
+
+        // No-op in Demo session.
+        store.startDemoSession()
+        assertFalse(store.cycleCarouselOrbs(targetCount = 6, replaceCount = 0, seed = 1L))
+        assertTrue(store.snapshot.activeOrbs.isEmpty())
+        store.exitDemoSession()
+    }
+
     private class CountingRepository : SaveRepository {
         var calls = 0
         override var generation = 0L
