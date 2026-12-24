@@ -16,35 +16,35 @@ import com.pico.spatial.core.container.SpatialViewContent
 import com.pico.spatial.core.ecs.AccessibilityComponent
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.math.EulerAngles
+import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
+import com.pico.spatial.tracking.DataProvider
+import com.pico.spatial.tracking.hmd.HMDPose
+import com.pico.spatial.tracking.hmd.HMDTrackingData
+import com.pico.spatial.tracking.hmd.HMDTrackingProvider
 import com.pico.spatial.ui.foundation.content.clearAccessibilityActions
 import com.pico.spatial.ui.foundation.content.setAccessibilityActions
+import com.pico.spatial.ui.foundation.gesture.SpatialPointerInfo
+import com.pico.spatial.ui.foundation.gesture.data.InteractionKind
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.*
 import kotlin.math.abs
-import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-internal const val MAGNET = 0.13f
-private const val STRONG = 0.085f
 private const val INJECT = 0.28f
 private const val MIN_SCALE = 0.72f
 private const val MAX_SCALE = 1.42f
 private const val UNFOLD_SCALE = 1.26f
-private const val BASE_SCALE = 1.10f
 private val operationSequence = AtomicLong()
 private val spin = Array(1440) { EulerAngles(0f, it * 0.25f, 0f) }
 // Emitters read left to right. The corresponding front slots fill from the centre out.
 private val emitterSlots = intArrayOf(2, 0, 1, 3)
 private val deskSizes = samples(701) { uniform(BASE_SCALE * (MIN_SCALE + (MAX_SCALE - MIN_SCALE) * it)) }
-// LogWindow steppers use 2 cm vertically and 3 cm in depth. Bake every detent.
-private val deskPositions = Array(14) { y ->
-    Array(16) { z -> Vector3(0f, 1.285f + (y - 5) * 0.02f, -1.24f + (z - 10) * 0.03f) }
-}
 
 /** One result route for every catalog ID, independent of recipe, session and discovery status. */
 internal enum class SynthesisVfx(
@@ -81,20 +81,11 @@ internal enum class SynthesisVfx(
     }
 }
 
-private const val REFERENCE_EYE_Y = 1.65f
-private const val PANEL_NEAR = 0.20f
-private const val CAPTION_GAP = 0.012f
-private const val ORB_REACH = 0.075f
-private val dockAnchor = Vector3(0f, 1.323f, -0.78f)
-private val titleAnchor = Vector3(0f, 1.325f, -0.78f)
-// Both panels move towards the eye in millimetre steps along their own reference rays.
-private fun panelPositions(anchor: Vector3) =
-    Array(((-anchor.z - PANEL_NEAR) * 1000f).roundToInt() + 1) { mm ->
-        val z = anchor.z + mm * 0.001f
-        Vector3(0f, REFERENCE_EYE_Y + (anchor.y - REFERENCE_EYE_Y) * (z / anchor.z), z)
-    }
-private val dockPositions = panelPositions(dockAnchor)
-private val captionPositions = panelPositions(titleAnchor)
+private const val ALIGNED = "已对齐身前"
+
+private fun Vector3.vec() = Vec3(x, y, z)
+private fun Vec3.sdk() = Vector3(x, y, z)
+private val InteractionKind.remote get() = this == InteractionKind.GazePinch || this == InteractionKind.RayBasedPinch
 
 private fun distance(a: Vector3, b: Vector3): Float {
     val x = a.x - b.x
@@ -119,7 +110,7 @@ private fun slotPosition(slot: Int): Vector3 {
     // Alternate from the centre, outside both the 130 mm magnet and the expanded star tracks.
     // Raise the closest slots so their lower halos clear the dock, then curl back at the ends.
     val x = (slot / 2 + 0.5f) * 0.14f * if (slot % 2 == 0) -1f else 1f
-    return Vector3(x, 0.132f - 0.10f * x*x, 0.480f - 0.95f * x*x)
+    return Vector3(x, 0.132f - 0.10f * x*x, SLOT_FRONT - 0.95f * x*x)
 }
 
 /** Bake translations at creation, then index immutable SDK values from the ECS loop. */
@@ -170,7 +161,21 @@ private object Idle : InputOwner
 private class Scaling : InputOwner {
     var replayed = false
 }
-private class Dragging(val body: OrbBody) : InputOwner {
+private class PendingPointer(
+    val pointerId: Long, val target: Entity, val down: Vec3, val kind: InteractionKind,
+) {
+    var last = down
+    var active = false
+}
+
+private class DeskMove(val pointerId: Long, val kind: InteractionKind) : InputOwner
+
+private class HandGrab(val pointerId: Long, val body: OrbBody, val kind: InteractionKind) {
+    val tug = if (kind.remote) SummonTug() else null
+}
+
+private class MultiGrab : InputOwner {
+    val hands = GrabHands<HandGrab> { it.body }
     var partner: OrbBody? = null
     var strong = false
     var world = false
@@ -194,8 +199,8 @@ private class Commit(
 internal class GenesisSceneController(
     private val content: SpatialViewContent,
     assets: AssetManager,
-    dockHeightMetres: Float,
-    captionHeightMetres: Float,
+    private val dockHeightMetres: Float,
+    private val captionHeightMetres: Float,
 ) {
     private val store = GenesisRuntime.store
     private val ui = GenesisRuntime.ui
@@ -204,7 +209,28 @@ internal class GenesisSceneController(
     private val resources = SceneResourceRegistry()
     private val audio = GenesisAudioEngine(assets)
     val root = Entity().apply { setName("genesis_root") }
+    private val rootNode = Node(root)
+    private val hmdProvider = HMDTrackingProvider()
+    private val firstPose = AtomicReference<HMDPose?>()
+    @Volatile private var latestPose: HMDPose? = null
+    private val listener = object : DataProvider.DataListener<HMDTrackingData> {
+        override fun onProvideData(data: HMDTrackingData) {
+            // Tracking thread. Publish only immutable tracking data, never touch the scene here.
+            val pose = data.hmdPose
+            val p = pose.position
+            val q = pose.rotation
+            if (!validHeadPose(p.x, p.y, p.z, q.x, q.y, q.z, q.w)) return
+            latestPose = pose
+            if (firstPose.get() == null) firstPose.compareAndSet(null, pose)
+        }
+    }
+    private var anchored = false
+    private var rootYawRad = 0f
+    private var seenRecenter = ui.recenterNonce
+    private var alignedUntil = 0f
     private val desk = root.child("desk_root")
+    private val moveHandle = desk.entity.child("workbench_move_handle", Vector3(0f, HANDLE_Y, HANDLE_Z))
+    private val pointers = mutableMapOf<Long, PendingPointer>()
     private val world: MicroWorld
     private val effectsLayer: Node
     private val effects: SynthesisEffects
@@ -216,18 +242,7 @@ internal class GenesisSceneController(
     private val permanentOwners = ArrayList<Entity>()
     private var dockNode: Node? = null
     private var finalePanel: Node? = null
-    private val dockSizes = Array(dockPositions.size) { i ->
-        val dockZ = dockPositions[i].z
-        val dockFit = minOf(1f, -dockZ * 0.066f / dockHeightMetres)
-        uniform(dockFit)
-    }
-    private var dockIndex = -1
-    // ±0.030 about the 0.4167 title ray keeps both edges within the reference subtitle band.
-    private val captionScale = minOf(1f, -titleAnchor.z * 0.060f / captionHeightMetres)
-    private val captionSizes = Array(captionPositions.size) {
-        uniform(captionScale * captionPositions[it].z / titleAnchor.z)
-    }
-    private var captionIndex = -1
+    private var lastCaptionFront = Float.NaN
     private val bodies = arrayOfNulls<OrbBody>(ORB_LIMIT)
     private var selection: OrbBody? = null
     private var demoJob: Job? = null
@@ -240,6 +255,7 @@ internal class GenesisSceneController(
     private var renderedScale = ui.deskScale.coerceIn(MIN_SCALE, MAX_SCALE)
     private var gestureScale = Float.NaN
     private var deskScale = 0f
+    private var offsetX = Float.NaN
     private var offsetY = Float.NaN
     private var offsetZ = Float.NaN
 
@@ -264,13 +280,22 @@ internal class GenesisSceneController(
     }
 
     fun start(dock: Entity?, caption: Entity?) {
-        applyDeskPose(0f)
         content.addEntity(root)
-        dock?.let {
-            dockNode = panel(it, "dock", "实验台快捷操作", dockAnchor)
-            positionDock()
+        dock?.let { dockNode = panel(it, "dock", "实验台快捷操作") }
+        caption?.let { finalePanel = panel(it, "finale_caption", "星海终幕") }
+        applyDeskPose(0f)
+        runCatching {
+            hmdProvider.addListener(listener)
+            hmdProvider.start()
+        }.onFailure { Log.w("GenesisScene", "Using default eye height", it) }
+        resources.model(moveHandle.entity, "grip_bar", Geometry.BOX, AQUA, 1f)
+            .scale(Vector3(0.22f, 0.014f, 2f * HANDLE_CAP_RADIUS))
+        for (i in 0..1) {
+            resources.model(moveHandle.entity, "grip_cap_$i", Geometry.BALL, GOLD, HANDLE_CAP_RADIUS,
+                Vector3(if (i == 0) -0.11f else 0.11f, 0f, 0f))
         }
-        caption?.let { finalePanel = panel(it, "finale_caption", "星海终幕", captionPositions[0]) }
+        resources.boxHitTarget(moveHandle, Vector3(0.24f, HANDLE_HIT_HEIGHT, HANDLE_HIT_DEPTH),
+            "拖动移动实验台", hover = true)
         clickable(world.core, "投入所选元素", permanent = true)
         BASE_IDS.forEachIndexed { i, id ->
             // generate_models.workbench: around(8, pi/8)[:4], radius 301 mm, rim top 39 mm.
@@ -299,8 +324,32 @@ internal class GenesisSceneController(
         scope.launch { world.load() }
     }
 
-    private fun panel(entity: Entity, name: String, label: String, position: Vector3): Node {
-        val panel = root.child(name, position, entity)
+    private fun anchorTo(pose: HMDPose?) {
+        val anchor = if (pose == null) FALLBACK_ANCHOR else {
+            val q = pose.rotation
+            val forward = q.rotateVector(Vector3(0f, 0f, -1f))
+            validateAndAnchorHeadPose(pose.position.vec(), q.x, q.y, q.z, q.w,
+                received = true, forward = forward.vec())
+        }
+        rootYawRad = anchor.yawRad
+        rootNode.place(anchor.rootPosition.sdk())
+        rootNode.rotate(Quat(0f, sin(rootYawRad * 0.5f), 0f, cos(rootYawRad * 0.5f)))
+        anchored = pose != null
+    }
+
+    fun recenterToHead() {
+        if (closed) return
+        cancelPointerDrags()
+        anchorTo(latestPose)
+        ui.setDeskOffsets(0f, 0f, 0f)
+        applyDeskPose(0f)
+        ui.interaction = ALIGNED
+        alignedUntil = time + 1.2f
+        audio.play(Cue.SELECT)
+    }
+
+    private fun panel(entity: Entity, name: String, label: String): Node {
+        val panel = root.child(name, body = entity)
         entity.components.set(AccessibilityComponent(label, "").apply { isAccessibilityElement = true })
         content.setAccessibilityActions(entity, "scene.$name") {}
         permanentOwners.add(entity)
@@ -414,8 +463,19 @@ internal class GenesisSceneController(
         val point = success?.let { playSynthesis(it) }
 
         val input = owner
-        if ((input is Dragging && !state.contains(input.body)) ||
-            (input is Commit && (!state.contains(input.a) || (input.b != null && !state.contains(input.b))))) {
+        if (input is MultiGrab) {
+            // A window can remove either ingredient while the other hand stays down.
+            fun dropMissing(hand: HandGrab?) {
+                if (hand != null && !state.contains(hand.body)) {
+                    pointers.remove(hand.pointerId)
+                    input.hands.release(hand.pointerId)
+                }
+            }
+            dropMissing(input.hands.second)
+            dropMissing(input.hands.first)
+            if (input.hands.first == null) finishPointerDrag()
+        } else if (input is Commit &&
+            (!state.contains(input.a) || (input.b != null && !state.contains(input.b)))) {
             cancelInput()
         }
         for (existing in bodies) {
@@ -449,7 +509,7 @@ internal class GenesisSceneController(
             is GameEvent.FinaleTriggered -> audio.play(Cue.FINALE)
             else -> Unit
         }
-        (owner as? Dragging)?.let { preview(it) }
+        (owner as? MultiGrab)?.let { preview(it) }
         if (!continuing && state.isDemoSession) {
             demoJob = scope.launch {
                 // Let the session-change notification drain before spawning the first orb.
@@ -504,13 +564,16 @@ internal class GenesisSceneController(
     fun isWorldCore(entity: Entity) = !closed && !store.snapshot.isDemoSession &&
         (owner === Idle || owner is Scaling) && entity.id == world.core.entity.id
 
-    fun isOrb(entity: Entity) = !closed && !store.snapshot.isDemoSession && owner !is Scaling && hit(entity) != null
+    fun isPointerDraggable(entity: Entity) = !closed && !store.snapshot.isDemoSession &&
+        entity.id != world.core.entity.id &&
+        (entity.id == moveHandle.entity.id || entity.id in emitters || hit(entity) != null)
 
     fun isTarget(entity: Entity) = !closed && !store.snapshot.isDemoSession && owner === Idle &&
-        (entity.id == world.core.entity.id || entity.id in emitters || isOrb(entity))
+        (entity.id == world.core.entity.id || entity.id in emitters || hit(entity) != null)
 
     fun beginScale() {
         if (closed || store.snapshot.isDemoSession || owner !== Idle) return
+        pointers.clear()
         owner = Scaling()
     }
 
@@ -578,72 +641,201 @@ internal class GenesisSceneController(
         return true
     }
 
-    fun begin(entity: Entity?) {
-        if (closed || store.snapshot.isDemoSession || owner !== Idle) return
-        val picked = hit(entity) ?: return
-        picked.returning = null
-        select(null)
-        audio.playGrab(picked.node.position.x)
-        owner = Dragging(picked)
-        ui.interaction = "抓住了${name(picked)} · 靠近另一颗球或世界核心"
-    }
-
-    fun drag(entity: Entity?, dx: Float, dy: Float, dz: Float) {
-        val drag = owner as? Dragging ?: return
-        if (entity != null && entity.id != drag.body.node.entity.id) return
-        val p = drag.body.node.position
-        // Stage metre deltas -> unrotated desk-local metres, removing the outer uniform scale once.
-        drag.body.node.place(Vector3(
-            (p.x + dx / deskScale).coerceIn(-0.75f, 0.75f),
-            (p.y + dy / deskScale).coerceIn(0.042f, 0.70f),
-            (p.z + dz / deskScale).coerceIn(-0.46f, 0.72f),
-        ))
-        preview(drag)
-    }
-
-    private fun preview(drag: Dragging) {
-        val p = drag.body.node.position
-        var nearest: OrbBody? = null
-        var best = MAGNET
-        for (other in bodies) {
-            if (other == null || other === drag.body || other.returning != null) continue
-            val d = distance(p, other.node.position)
-            if (d < best) {
-                best = d
-                nearest = other
+    /** Consume only after slop. Apply both hands' moves before resolving contact or releases. */
+    fun onPointerEvent(events: List<SpatialPointerInfo>, metres: (Float) -> Float): Boolean {
+        if (closed || store.snapshot.isDemoSession || owner is Scaling || owner is Commit) return false
+        var consumed = false
+        var moved = false
+        for (event in events) {
+            val id = event.pointerId.value
+            if (event.isDownEvent()) {
+                val target = event.targetedEntity ?: continue
+                if (!isPointerDraggable(target) || id in pointers) continue
+                val p = event.position3D
+                val down = Vec3(p.x, p.y, p.z)
+                if (down.finite()) pointers[id] = PendingPointer(id, target, down, event.kind)
+                continue
+            }
+            val pointer = pointers[id] ?: continue
+            if (pointer.active) consumed = true
+            if (event.isUpEvent() || !event.pressed) continue
+            val p = event.position3D
+            val pos = Vec3(p.x, p.y, p.z)
+            if (!pos.finite()) continue
+            // Include the initial displacement on promotion, so a short tug still counts.
+            val from = if (pointer.active) pointer.last else pointer.down
+            val delta = Vec3(metres(pos.x - from.x), -metres(pos.y - from.y), metres(pos.z - from.z))
+            pointer.last = pos
+            if (!delta.finite() || delta.dot(delta) == 0f) continue
+            if (!pointer.active) {
+                if (!crossesGrabSlop(delta, pointer.kind.remote)) continue
+                if (!promote(pointer)) {
+                    pointers.remove(id)
+                    continue
+                }
+                pointer.active = true
+                consumed = true
+            }
+            val rootDelta = rotateInverseYaw(delta, rootYawRad)
+            when (val input = owner) {
+                is DeskMove -> if (input.pointerId == id) {
+                    ui.setDeskOffsets(ui.deskOffsetX + rootDelta.x, ui.deskOffsetY + rootDelta.y,
+                        ui.deskOffsetZ + rootDelta.z)
+                }
+                is MultiGrab -> {
+                    val grab = input.hands[id] ?: continue
+                    val rootPos = orbRoot(grab)
+                    grab.tug?.observe(rootPos, rootDelta)
+                    moveOrb(grab, computeGazePullDelta(rootPos, rootDelta, grab.kind.remote))
+                    moved = true
+                }
+                else -> Unit
             }
         }
-        val samePartner = nearest != null && nearest === drag.partner
-        val strongLock = nearest != null && best < STRONG
-        val enteredStrong = strongLock && !drag.strong
-        drag.partner = nearest
-        drag.strong = strongLock
-        drag.world = nearest == null && distance(p, CORE) < INJECT
-        effects.preview(p, nearest?.node?.position, drag.world, strongLock)
-        if (nearest != null && (!samePartner || enteredStrong)) {
-            audio.playMagnet(p.x, strong = strongLock)
+        if (moved) (owner as? MultiGrab)?.let { preview(it) }
+        for (event in events) {
+            if (!event.isUpEvent() && event.pressed) continue
+            val pointer = pointers.remove(event.pointerId.value) ?: continue
+            if (pointer.active) {
+                consumed = true
+                releasePointer(pointer.pointerId, cancel = !event.isUpEvent())
+            }
         }
-        if (samePartner) return
+        return consumed
+    }
+
+    private fun promote(pointer: PendingPointer): Boolean {
+        val target = pointer.target
+        if (!target.valid) return false
+        if (target.id == moveHandle.entity.id) {
+            if (owner !== Idle) return false
+            select(null)
+            owner = DeskMove(pointer.pointerId, pointer.kind)
+            ui.interaction = "拖动移动实验台 · 松手固定"
+            return true
+        }
+        val input = if (owner === Idle) MultiGrab() else owner as? MultiGrab ?: return false
+        val grab = input.hands.acquire(pointer.pointerId) {
+            val picked = hit(target) ?: takeFromEmitter(target) ?: return@acquire null
+            HandGrab(pointer.pointerId, picked, pointer.kind)
+        } ?: return false
+        grab.body.returning = null
+        if (owner === Idle) select(null)
+        owner = input
+        audio.playGrab(grab.body.node.position.x)
+        return true
+    }
+
+    private fun takeFromEmitter(target: Entity): OrbBody? {
+        val element = emitters[target.id] ?: return null
+        val emitter = sculptures.first { it.node.entity.id == target.id }.node
+        // Main-thread store notifications create the new body synchronously in sync().
+        val spawned = store.spawnOrb(element, fromBaseEmitter = true) ?: return null
+        val created = body(spawned.instanceId) ?: return null
+        created.node.place(emitter.position)
+        return created
+    }
+
+    private fun orbRoot(grab: HandGrab) = desk.position.vec() + grab.body.node.position.vec() * deskScale
+
+    private fun moveOrb(grab: HandGrab, delta: Vec3) {
+        val node = grab.body.node
+        val local = node.position.vec() + delta * (1f / deskScale)
+        node.place(clampOrbPosition(local, desk.position.vec(), deskScale).sdk())
+    }
+
+    private fun stepGrabs(input: MultiGrab, dt: Float, deskChanged: Boolean) {
+        fun advance(grab: HandGrab?): Boolean {
+            if (grab == null) return false
+            val tug = grab.tug
+            val delta = if (tug != null && tug.active) tug.step(orbRoot(grab), dt) else null
+            if (delta == null && !deskChanged) return false
+            moveOrb(grab, delta ?: Vec3(0f, 0f, 0f))
+            return true
+        }
+        val movedFirst = advance(input.hands.first)
+        val movedSecond = advance(input.hands.second)
+        if (movedFirst || movedSecond) preview(input)
+    }
+
+    private fun preview(input: MultiGrab) {
+        val first = input.hands.first?.body ?: return
+        val second = input.hands.second?.body
+        val p = first.node.position
+        var nearest: OrbBody? = null
+        var best = MAGNET
+        if (second != null) {
+            best = distance(p, second.node.position)
+            when (pairAction(best, releasing = false)) {
+                PairAction.FUSE -> return fly(first, second, dragged = true)
+                PairAction.LOCK -> nearest = second
+                else -> Unit
+            }
+        } else {
+            for (other in bodies) {
+                if (other == null || other === first || other.returning != null) continue
+                val d = distance(p, other.node.position)
+                if (d < best) {
+                    best = d
+                    nearest = other
+                }
+            }
+        }
+        val strong = nearest != null && best < STRONG
+        if (nearest != null && (nearest !== input.partner || (strong && !input.strong))) {
+            audio.playMagnet(p.x, strong = strong)
+        }
+        input.partner = nearest
+        input.strong = strong
+        input.world = second == null && nearest == null && distance(p, CORE) < INJECT
+        effects.preview(p, nearest?.node?.position, input.world, strong)
         ui.interaction = when {
-            nearest != null -> "松手合成 · ${name(drag.body)} + ${name(nearest)}"
-            drag.world -> "松手投入微缩世界"
+            second != null && nearest != null -> "两手靠近合成 · ${name(first)} + ${name(nearest)}"
+            second != null -> "两手靠近合成"
+            nearest != null -> "松手合成 · ${name(first)} + ${name(nearest)}"
+            input.world -> "松手投入微缩世界"
             else -> "靠近另一颗球合成，或靠近世界核心"
         }
     }
 
-    fun end(cancel: Boolean, entity: Entity? = null) {
-        val drag = owner as? Dragging ?: return
-        if (entity != null && drag.body.node.entity.id != entity.id) return
-        suppressTapUntil = SystemClock.uptimeMillis() + 80L
+    private fun releasePointer(id: Long, cancel: Boolean) {
+        val input = owner
+        if (input is DeskMove && input.pointerId == id) {
+            finishPointerDrag()
+            return
+        }
+        if (input !is MultiGrab) return
+        val released = input.hands.release(id)?.body ?: return
+        val other = input.hands.first?.body
+        if (!cancel && other != null) {
+            val d = distance(released.node.position, other.node.position)
+            if (pairAction(d, releasing = true) == PairAction.FUSE) return fly(released, other, dragged = true)
+        } else if (!cancel && (input.world || input.partner != null)) {
+            return fly(released, input.partner, dragged = true)
+        }
+        released.returnHome()
+        if (other == null) finishPointerDrag() else preview(input)
+    }
+
+    private fun finishPointerDrag() {
         effects.clearPreview()
-        if (cancel || (!drag.world && drag.partner == null)) {
-            drag.body.returnHome()
-            owner = Idle
-            ui.interaction = null
-        } else fly(drag.body, drag.partner, dragged = true)
+        owner = Idle
+        ui.interaction = null
+    }
+
+    fun cancelPointerDrags() {
+        pointers.clear()
+        if (closed) return
+        val input = owner
+        if (input is MultiGrab) {
+            input.hands.first?.body?.returnHome()
+            input.hands.second?.body?.returnHome()
+        }
+        if (input is MultiGrab || input is DeskMove) finishPointerDrag()
     }
 
     private fun cancelInput() {
+        cancelPointerDrags()
         handler.removeCallbacks(submit)
         // A concurrent removal may invalidate only one participant.
         val input = owner
@@ -661,6 +853,8 @@ internal class GenesisSceneController(
     private fun fly(
         first: OrbBody, second: OrbBody?, dragged: Boolean, completion: CompletableDeferred<Boolean>? = null,
     ) {
+        pointers.clear()
+        effects.clearPreview()
         first.returning = null
         second?.returning = null
         select(null)
@@ -690,7 +884,7 @@ internal class GenesisSceneController(
         command.completion?.complete(accepted)
     }
 
-    private fun applyDeskPose(dt: Float) {
+    private fun applyDeskPose(dt: Float): Boolean {
         val target = ui.deskScale.coerceIn(MIN_SCALE, MAX_SCALE)
         val delta = target - renderedScale
         // Only ease the hand-driven pose. Steppers and reset retain their immediate response.
@@ -702,38 +896,40 @@ internal class GenesisSceneController(
         }
         val size = deskSizes[((renderedScale - MIN_SCALE) * 1000f).roundToInt()]
         val scaleChanged = deskScale != size.x
-        val depthChanged = offsetZ != ui.deskOffsetZ
+        val targetZ = minOf(ui.deskOffsetZ, maxDeskOffsetZ(size.x))
+        val moved = offsetX != ui.deskOffsetX || offsetY != ui.deskOffsetY || offsetZ != targetZ
+        if (!scaleChanged && !moved) return false
         if (scaleChanged) {
             deskScale = size.x
             desk.scale(size)
             world.setDeskScale(deskScale)
         }
-        if (offsetY != ui.deskOffsetY || depthChanged) {
-            offsetY = ui.deskOffsetY
-            offsetZ = ui.deskOffsetZ
-            val row = deskPositions[((offsetY / 0.02f).roundToInt() + 5).coerceIn(0, deskPositions.lastIndex)]
-            desk.place(row[((offsetZ / 0.03f).roundToInt() + 10).coerceIn(0, row.lastIndex)])
+        if (moved) {
+            val follow = if (owner is DeskMove) 1f - exp(-35f * dt) else 1f
+            offsetX = followOffset(offsetX, ui.deskOffsetX, follow)
+            offsetY = followOffset(offsetY, ui.deskOffsetY, follow)
+            offsetZ = followOffset(offsetZ, targetZ, follow).coerceAtMost(maxDeskOffsetZ(size.x))
+            desk.place(Vector3(offsetX, BASE_DESK_Y + offsetY, BASE_DESK_Z + offsetZ))
         }
-        if (scaleChanged || depthChanged) positionDock()
+        positionDock()
+        lastCaptionFront = Float.NaN
+        return true
     }
+
+    private fun followOffset(current: Float, target: Float, follow: Float) =
+        if (follow == 1f || abs(target - current) < 0.0001f) target else current + (target - current) * follow
 
     private fun positionDock() {
         val panel = dockNode ?: return
-        // Reserve 20 mm in stage space beyond the scaled desk rim, rounding towards the eye.
-        val safeZ = desk.position.z + 0.34f * deskScale + 0.02f
-        val index = ceil((safeZ - dockAnchor.z) * 1000f).toInt().coerceIn(0, dockPositions.lastIndex)
-        if (dockIndex == index) return
-        dockIndex = index
-        panel.place(dockPositions[index])
-        panel.scale(dockSizes[index])
+        val layout = computeDockAndCaptionLayout(desk.position.vec(), deskScale, dockHeightMetres, captionHeightMetres)
+        panel.place(layout.dock.sdk())
+        panel.scale(uniform(layout.dockScale))
     }
 
     private fun positionCaption() {
         val panel = finalePanel ?: return
-        // All eight resting slots fit even at the nearest, largest setting. A dragged orb
-        // or burst can pass the eye. Cull only while it exceeds the caption's near limit.
         val limit = (-PANEL_NEAR - CAPTION_GAP - desk.position.z) / deskScale
-        var front = maxOf(0.48f, effects.frontZ) // expanded star tracks, motes and evolution wave
+        var front = maxOf(SLOT_FRONT, effects.frontZ)
         for (body in bodies) {
             if (body == null) continue
             val edge = body.node.position.z + ORB_REACH
@@ -742,30 +938,41 @@ internal class GenesisSceneController(
         }
         effectsLayer.show(front <= limit)
         front = maxOf(front, lightningStrike.fitBeforeCaption(limit))
-        // Weather is already in stage metres. Only desk children inherit the scale and offset.
-        val safeZ = maxOf(desk.position.z + front * deskScale, roomWeather.captionFrontZ) + CAPTION_GAP
-        val index = ceil((safeZ - titleAnchor.z) * 1000f).toInt().coerceIn(0, captionPositions.lastIndex)
-        if (captionIndex == index) return
-        captionIndex = index
-        panel.place(captionPositions[index])
-        panel.scale(captionSizes[index])
+        val frontZ = maxOf(desk.position.z + front * deskScale, roomWeather.captionFrontZ)
+        if (frontZ == lastCaptionFront) return
+        lastCaptionFront = frontZ
+        val layout = computeDockAndCaptionLayout(desk.position.vec(), deskScale, dockHeightMetres,
+            captionHeightMetres, frontZ)
+        panel.place(layout.caption.sdk())
+        panel.scale(uniform(layout.captionScale))
     }
 
     fun frame(dt: Float) {
         if (closed) return
         time += dt
-        applyDeskPose(dt)
+        if (seenRecenter != ui.recenterNonce) {
+            seenRecenter = ui.recenterNonce
+            recenterToHead()
+        } else if (!anchored) {
+            firstPose.get()?.let { anchorTo(it) }
+        }
+        if (alignedUntil > 0f && time >= alignedUntil) {
+            alignedUntil = 0f
+            if (ui.interaction == ALIGNED) ui.interaction = null
+        }
+        val deskChanged = applyDeskPose(dt)
+        (owner as? MultiGrab)?.let { stepGrabs(it, dt, deskChanged) }
         audio.syncMute()
         val bright = time % 1.2f < 0.68f
         if (ui.targetBright != bright) ui.targetBright = bright
         for (i in sculptures.indices) sculptures[i].frame(dt, time, bodies[emitterSlots[i]] != null)
         emitterFlame?.frame(time)
         val command = owner as? Commit
-        val dragged = (owner as? Dragging)?.body
+        val grabs = owner as? MultiGrab
         for (body in bodies) {
             if (body == null) continue
             body.flame?.frame(time)
-            if (body === dragged || body === command?.a || body === command?.b) continue
+            if (grabs?.hands?.holds(body) == true || body === command?.a || body === command?.b) continue
             if (body.returning != null) body.frame(dt)
             else body.motion.frame(dt, time, body === selection)
         }
@@ -789,6 +996,9 @@ internal class GenesisSceneController(
     fun close() {
         if (closed) return
         closed = true
+        runCatching { hmdProvider.removeListener(listener) }
+        runCatching { hmdProvider.stop() }
+        pointers.clear()
         unsubscribe?.invoke()
         unsubscribe = null
         handler.removeCallbacks(submit)

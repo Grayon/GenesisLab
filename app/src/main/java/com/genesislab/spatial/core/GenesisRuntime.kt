@@ -11,6 +11,9 @@ import com.genesislab.spatial.core.alchemy.HintEngine
 import com.genesislab.spatial.core.alchemy.RecipeCatalog
 import com.genesislab.spatial.core.model.GameSnapshot
 import com.genesislab.spatial.core.persistence.FileSaveRepository
+import com.genesislab.spatial.spatial.BASE_SCALE
+import com.genesislab.spatial.spatial.clampDeskOffsets
+import com.genesislab.spatial.spatial.maxDeskOffsetZ
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -41,8 +44,14 @@ class UiBridgeState {
     var muted by mutableStateOf(false)
     var selectedOrbInstanceId by mutableStateOf<String?>(null)
     var deskScale by mutableFloatStateOf(1f)
+    var deskOffsetX by mutableFloatStateOf(0f)
+        private set
     var deskOffsetY by mutableFloatStateOf(0f)
-    var deskOffsetZ by mutableFloatStateOf(0f)
+        private set
+    private var requestedZ by mutableFloatStateOf(0f)
+    val deskOffsetZ get() = minOf(requestedZ, maxDeskOffsetZ(BASE_SCALE * deskScale))
+    var recenterNonce by mutableIntStateOf(0)
+        private set
     var hintRevealLevel by mutableIntStateOf(0)
     var interaction by mutableStateOf<String?>(null)
     var targetBright by mutableStateOf(true)
@@ -51,10 +60,19 @@ class UiBridgeState {
     var graphMounted = false
     var restorePending = false
 
+    fun requestRecenter() { recenterNonce++ }
+
+    fun setDeskOffsets(x: Float, y: Float, z: Float) {
+        val offset = clampDeskOffsets(x, y, z, BASE_SCALE * deskScale)
+        if (!offset.finite()) return
+        deskOffsetX = offset.x
+        deskOffsetY = offset.y
+        requestedZ = offset.z
+    }
+
     fun resetDesk() {
         deskScale = 1f
-        deskOffsetY = 0f
-        deskOffsetZ = 0f
+        setDeskOffsets(0f, 0f, 0f)
     }
 }
 

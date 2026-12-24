@@ -150,8 +150,20 @@ internal class SceneResourceRegistry {
 
     @MainThread
     fun hitTarget(node: Node, radius: Float, label: String, hover: Boolean = true) {
-        val pm = physics.global(Unit) { PhysicsMaterialResource() }
         val shape = shapes.global(radius) { ShapeResource.createSphere(radius) }
+        attachHitTarget(node, shape, label, hover)
+    }
+
+    @MainThread
+    fun boxHitTarget(node: Node, extents: Vector3, label: String, hover: Boolean = true) {
+        check(!closed)
+        val shape = ShapeResource.createBox(extents)
+        keepExtra(shape)
+        attachHitTarget(node, shape, label, hover)
+    }
+
+    private fun attachHitTarget(node: Node, shape: ShapeResource, label: String, hover: Boolean) {
+        val pm = physics.global(Unit) { PhysicsMaterialResource() }
         node.entity.components.apply {
             set(CollisionComponent(collisionShape = listOf(shape), physicsMaterial = pm))
             set(InteractableComponent())
@@ -184,18 +196,20 @@ internal class SceneResourceRegistry {
     fun flameResources(): FlameSharedResources {
         check(!closed)
         flameShared?.let { return it }
-        val created = FlameSharedResources { res ->
-            try {
-                res.toGlobal()
-                check(res.valid) { "Invalid flame scene resource" }
-                extraResources.add(res)
-            } catch (error: Exception) {
-                release(res)
-                throw error
-            }
-        }
+        val created = FlameSharedResources(::keepExtra)
         flameShared = created
         return created
+    }
+
+    private fun keepExtra(resource: Resource) {
+        try {
+            resource.toGlobal()
+            check(resource.valid) { "Invalid scene resource" }
+            extraResources.add(resource)
+        } catch (error: Exception) {
+            release(resource)
+            throw error
+        }
     }
 
     @MainThread

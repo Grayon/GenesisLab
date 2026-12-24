@@ -288,10 +288,10 @@ private fun Controls(state: GameSnapshot) {
         Column(Modifier.fillMaxWidth().glassCard().padding(horizontal = 12.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Stepper("台座高度", "${(ui.deskOffsetY * 100).roundToInt()} cm") {
-                ui.deskOffsetY = (ui.deskOffsetY + it * 0.02f).coerceIn(-0.10f, 0.16f)
+                ui.setDeskOffsets(ui.deskOffsetX, ui.deskOffsetY + it * 0.05f, ui.deskOffsetZ)
             }
             Stepper("台座远近", "${(ui.deskOffsetZ * 100).roundToInt()} cm") {
-                ui.deskOffsetZ = (ui.deskOffsetZ + it * 0.03f).coerceIn(-0.30f, 0.15f)
+                ui.setDeskOffsets(ui.deskOffsetX, ui.deskOffsetY, ui.deskOffsetZ + it * 0.05f)
             }
             Stepper("缩放微调", "每次 5%") {
                 // Match the pinch bounds in GenesisSceneController, including non-step values.
@@ -299,6 +299,7 @@ private fun Controls(state: GameSnapshot) {
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Action("对齐身前", Modifier.weight(1f), highlighted = true, onClick = ui::requestRecenter)
             Action("台座复位", Modifier.weight(1f), onClick = ui::resetDesk)
             Action("重开三窗", Modifier.weight(1f), onClick = windowOpener())
         }

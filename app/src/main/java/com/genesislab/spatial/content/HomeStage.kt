@@ -71,7 +71,7 @@ fun HomeStage() {
     val converter = LocalPhysicalLengthConverter.current
     fun metres(px: Float) = with(density) { converter.dpToLength(px.toDp(), LengthUnit.Meters) }
 
-    val dockSize = panelSize(720.dp, 104.dp)
+    val dockSize = panelSize(820.dp, 104.dp)
     val captionSize = panelSize(700.dp, 84.dp)
     SpatialView(
         modifier = Modifier.fillMaxSize()
@@ -82,17 +82,12 @@ fun HomeStage() {
             }
             .pointerInput(ctx, stage, density, converter) {
                 try {
-                    detectSpatialDragGesture(
-                        ctx, targetedToEntity = TargetEntity.any { stage.controller?.isOrb(it) == true },
-                        onDragStart = { _, value -> stage.controller?.begin(value.targetEntity) },
-                        onDragEnd = { value -> stage.controller?.end(cancel = false, entity = value.targetEntity) },
-                        onDragCancel = { value -> stage.controller?.end(cancel = true, entity = value.targetEntity) },
-                    ) { value ->
-                        val d = value.dragAmount
-                        stage.controller?.drag(value.targetEntity, metres(d.x), -metres(d.y), metres(d.z))
-                    }
+                    detectSpatialPointerEvent(
+                        context = ctx,
+                        targetedToEntity = TargetEntity.any { stage.controller?.isPointerDraggable(it) == true },
+                    ) { pointers -> stage.controller?.onPointerEvent(pointers, ::metres) ?: false }
                 } finally {
-                    stage.controller?.end(cancel = true)
+                    stage.controller?.cancelPointerDrags()
                 }
             }
             .pointerInput(ctx, stage) {
@@ -182,6 +177,7 @@ private fun Dock(restore: () -> Unit, inject: () -> Unit) {
                     if (!store.snapshot.isDemoSession) store.clearTable()
                 }
             }
+            Action("对齐身前", Modifier.width(120.dp), highlighted = true, large = true, onClick = ui::requestRecenter)
             Action("窗口", Modifier.width(88.dp), large = true, onClick = restore)
         }
     }

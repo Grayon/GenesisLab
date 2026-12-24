@@ -3,7 +3,7 @@
 > **目标赛事**：PICO Space Program 2026（提交截止：`2026-12-19 09:00` CST；`H0 = 2026-12-17 13:00`）  
 > **目标赛道**：最佳 / 优秀 PICO Spatial 空间应用（原生 Spatial SDK 专属 7 席）、最佳创意创作者  
 > **一句话定位**：在眼前的微缩实验台上，从一滴水、一粒尘土、一束火焰开始，亲手合成万物、演化生命与村落，并最终将整个空间展开为浩瀚星海。  
-> **实证基线**：本方案已通过 Codex深度红队评审，并完成 DevBox SDK `6.3.4` 编译探针与 PICO Emulator `6.3.0` 三轮实机布局验证（详见 [RED_TEAM_REVIEW.md](RED_TEAM_REVIEW.md) 与 [review/SDK_PROBE.md](review/SDK_PROBE.md)）。
+> **实证基线**：本方案已通过 Codex（`gpt-6.3-astra` / `xhigh`）深度红队评审，并完成 DevBox SDK `6.3.4` 编译探针与 PICO Emulator `6.3.0` 三轮实机布局验证（详见 [RED_TEAM_REVIEW.md](RED_TEAM_REVIEW.md) 与 [review/SDK_PROBE.md](review/SDK_PROBE.md)）。
 
 ---
 
@@ -23,8 +23,8 @@
 | 路演表现 | 10 | 一键复位 + 独立内存会话 30 秒引导演示模式（不污染正式存档）+ 清晰开源架构与构建文档 |
 
 ### 1.2 已验证的工程环境与分工
-- **本机（macOS ARM64）**：代码编辑、`pico-cli 1.0.0`、PICO Emulator `6.3.0`（`Pico_Emulator_6_3` / `emulator-5554`）、Codex CLI。
-- **远端编译机（`devbox`，Debian x86_64）**：OpenJDK 17 + Android SDK 35（`build-tools 35.0.0`、`platforms/android-35`），通过 `scripts/build-devbox.sh` 编译与执行 JVM 单测并拉回 `dist/app-debug.apk`。
+- **本机（macOS ARM64）**：代码编辑、`pico-cli 1.0.0`、PICO Emulator `6.3.0`（`Pico_Emulator_6_3` / `emulator-5554`）、Codex CLI（`gpt-6.3-astra` / `xhigh`）。
+- **远端编译机（`devbox` / `10.37.38.206`，Debian x86_64）**：OpenJDK 17 + Android SDK 35（`build-tools 35.0.0`、`platforms/android-35`），通过 `scripts/build-devbox.sh` 编译与执行 JVM 单测并拉回 `dist/app-debug.apk`。
 - **工程基线**：`com.genesislab.spatial`，PICO Spatial SDK BOM `6.3.4`，AGP `8.13.2`，Kotlin `2.1.20`，`stage` 模板。
 
 ---
@@ -45,18 +45,19 @@
    - 不依赖未证实的运行时 `immersion` setter、不切换 `StageStyle.Progressive`、不重开 Stage。
    - 采用内视穹顶球体（`UnlitMaterial` + `MaterialCullingMode.FRONT` + `BlendingMode.TRANSPARENT` + `OpacityControllerComponent`）叠加单网格 840 颗双面无光照星点（`stars.glb`），由 ECS `System` 平滑淡入至 `opacity = 0.92`，并同步浮现结尾字幕；支持一键退出星幕（仅清除 `showFinale`，保留永久进度 7）与重复播放。
    - 保底降级：若 `stars.glb` 缺失，保留透视并展示原生几何星环与字幕，绝不压黑界面。
-4. **双设备桌面定位**：
-   - **默认立即可玩**：冷启立即在默认舒适桌位呈现台座、四基础元素与三窗，免权限、不等待平面检测；Dock/右窗常驻高度/远近微调与复位。
-   - **真机可选增强（P1，H20 后接入）**：声明 `com.picovr.permission.SPATIAL_DATA`，仅在用户点击「贴合真实桌面」时动态申权，使用 `PlaneTrackingManager` 筛选 `HORIZONTAL_UPWARD + TABLE` 并经用户确认后一次性移动共享桌根，超时/拒权/无桌时保留当前默认桌并提示。
+4. **坐姿和站姿定位**
+   - `HMDTrackingProvider` 的监听器只保存有效姿态。主线程收到首个有效样本时，按头部位置和水平朝向定位 `genesis_root`。没有有效样本时保持参考眼高 1.65 m、朝向 −Z。实验台中心默认在眼前 1.20 m、眼下 28 cm。
+   - Dock 与右窗「控制」的「对齐身前」按最新有效姿态重新定位并清零三轴偏移，保留缩放。「台座复位」同时重置偏移和缩放，保留当前朝向。台沿下方横杆可拖动，右窗高度和远近每步 5 cm。放大时限制最近距离，避免前排球穿过眼平面。
 
 ### 2.2 手势输入与单鼠标全通关契约
-- **严格分块防互斥**：在唯一 `SpatialView` 上用独立 `.pointerInput` 分别挂载 `detectSpatialTapGesture`、`detectSpatialDragGesture`、（P1 可选）`detectSpatialScaleGesture`，并用互斥 `TargetEntity` 白名单过滤元素球与微缩世界（禁止吞掉 UI 窗口、Dock、粒子、星幕事件）。
-- **单一输入所有权状态机**：`Idle → Drag(instanceId) → Commit/Cancel → Idle`（及 `Scale(world)`），首次合法拥有者胜出，绝不在拖拽或缩放过程中多端抢权；释放时附带唯一 `operationId` 单次提交，Cancel 时清空预览且不补发 Tap。
-- **坐标与单位**：`dragAmount` 通过 `LocalDensity` + `LocalPhysicalLengthConverter` 转为米制并翻转一次 Y 轴；所有合成/投放距离阈值（预览 `< 0.13m`、强高亮 `< 0.08m`、世界投放 `< 0.28m`）统一在桌根米制空间计算。
+- **手势分工。** 在同一个 `SpatialView` 上为 `detectSpatialTapGesture`、`detectSpatialPointerEvent`、`detectSpatialScaleGesture` 分别注册独立的 `.pointerInput`。点选覆盖元素球、发射座和世界核心。拖动覆盖球、发射座和横杆。缩放仅针对世界核心。
+- **输入所有权。** 每个指针独立判断拖动距离。直接抓取超过 14 mm、注视或射线捏合超过 10 mm 时开始消费事件。`MultiGrab` 最多持有两个不同的球，与 `DeskMove`、`Scaling`、`Commit` 互斥。取消时清理预览，提交时用唯一 `operationId` 去重。
+- **坐标与单位。** 像素位移转为米后翻转 Y 轴并消去根节点偏航。横杆沿根节点坐标移动，球的位移再除以台座缩放。台座局部距离小于 13 cm 时磁吸，小于 8.5 cm 时加强提示，双手持球相距小于 6.8 cm 时立即合成。单手投入世界的半径为 28 cm。
+- **远程捏合。** `GazePinch` 和 `RayBasedPinch` 沿球到参考眼位的方向放大拉近动作。每次抓取最多触发一次 0.16 秒的滑行，滑行中仍可操控。持球时在根坐标系保留至少 36 cm 的眼部距离。
 - **必保单指针通路（模拟器与无双手环境 100% 通关）**：
   1. **点选 A → 点选 B** 触发飞向合成（与拖拽释放共用同一 `Combine` 命令）。
   2. **点选 A → 点选微缩世界** 触发注入（与拖拽投放共用同一 `Inject` 命令）。
-  3. **Dock 兜底选槽**：支持选槽 A/B、合成、投放与世界缩放 `±` 按钮。
+  3. **Dock 与控制窗。** 可点选基础元素、投入世界、清空台面或对齐身前。右窗「控制」支持台座高度、远近和缩放微调。
 
 ---
 
@@ -128,7 +129,7 @@
 
 ## 6. 44 小时冲刺路线图（以 `H0 = 12/17 13:00` 倒排）
 
-> 每阶段均通过 **Codex** 实施工程/建模/评审，DevBox 编译单测 + 本机模拟器验收 + 独立语义化 Git 提交。
+> 每阶段均通过 **Codex（`gpt-6.3-astra` / `xhigh`）** 实施工程/建模/评审，DevBox 编译单测 + 本机模拟器验收 + 独立语义化 Git 提交。
 
 | 阶段 | 时间窗口 | 核心交付 | 硬验收门禁（不达标即按红队表降级） |
 | --- | --- | --- | --- |

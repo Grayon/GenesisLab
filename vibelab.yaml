@@ -1,7 +1,7 @@
 app:
   id: "7720286039769186344"
-  name: "创世实验台"
-  slogan: "把一座从零诞生的微缩宇宙，放在你的桌面上"
+  name: 创世实验台
+  slogan: 把一座从零诞生的微缩宇宙，放在你的桌面上
   description: |-
     【PICO Space Program 参赛作品】
 
@@ -15,43 +15,40 @@ app:
     - **沉浸式全屋真实天象 & 17 种空间音效** 暴雨黑幕下的 36 段分形 3D 雷电、先雾后光的 6 秒体积丁达尔阳光、172 片景深飞雪、220 道斜雨倾盆暴雨与高饱和实心主/副彩虹，配 17 种程序化空间音效。
     - **自然手势 & 一键「30s 创世演示」** 单手抓取拖拽磁吸合成、双手捏合缩放微景，或点「30s 演示」在独立沙盒中一键纵览从空环到星海的完整演化，退出后原进度完好保留。
   tags:
-    - "vibelab_server_vibe_app_tag_casual_puzzle"
-  category: "game"
-  icon: "uri:tos-cn-i-1f2op84boi/3c4e7b95-48fa-4d0c-b51b-a913293ca7dc.jpg"
-  landscape: "assets/cover_landscape_2560x1440.jpg"
+    - vibelab_server_vibe_app_tag_casual_puzzle
+  category: game
+  icon: uri:tos-cn-i-1f2op84boi/3c4e7b95-48fa-4d0c-b51b-a913293ca7dc.jpg
+  landscape: uri:tos-cn-i-1f2op84boi/8dabf951-5e08-4083-a639-b1d4f2cc5835.jpg
   detail_images:
-    - "assets/screenshot_01_workbench.png"
-    - "assets/screenshot_02_rainbow_island.png"
-    - "assets/screenshot_03_lightning_strike.png"
-    - "assets/screenshot_04_village.png"
-    - "assets/screenshot_05_cosmic_finale.png"
+    - uri:tos-cn-i-1f2op84boi/469f8777-162a-4013-9d76-4522812fc605.png
+    - uri:tos-cn-i-1f2op84boi/8f82efe2-e337-49a3-9c57-dcae676f56c1.png
+    - uri:tos-cn-i-1f2op84boi/87a409e0-c8b9-4a04-b341-ba80253294f4.png
+    - uri:tos-cn-i-1f2op84boi/6ebedc59-d7b1-413d-80b7-b14b5987d677.png
+    - uri:tos-cn-i-1f2op84boi/1d203c3d-6510-45b5-a094-dccd175abd63.png
   videos:
-    - file: "assets/GenesisLab_Promo_30s.mp4"
-      cover: "assets/GenesisLab_Promo_30s_cover.png"
-
+    - file: uri:tos-cn-i-1f2op84boi/8dfbdc68-4360-4413-8fa0-f0c5a7777dfc.mp4
+      cover: uri:tos-cn-i-1f2op84boi/e79a73c4-0f0f-47af-8575-3c41c29d2281.png
 version:
-  name: "V1.1.0"
+  name: "V1.1.1"
   notes: |-
-    - 全面升级 42 个写实 PBR 3D 模型（总计 77,036 三角面），修正单光束旋转灯塔与高饱和实心主/副彩虹。
-    - 新增 2D Navier-Stokes 32 帧流体模拟 3D 火焰，真实再现分层跃动火舌与热核发光。
-    - 重构全屋真实天气天象：36 段分形 3D 闪电配暴雨黑幕穹顶、先雾后光 6 秒体积丁达尔阳光、阴云天幕 172 片多景深飞雪、140 道晴雨与 220 道 24° 倾斜倾盆暴雨、以及带流星的漫天星光。
-    - 音频系统升级至 17 种程序化空间 WAV 音效，新增元素拾取、磁吸吸附、多档元素合成与雷鸣反馈。
-    - 同步更新 V1.1.0 商店主视觉、5 张原生 Vulkan 截图与全新重录的 30 秒 1080p 宣传片。
+    1. 坐姿与站姿自适应。HMDTrackingProvider 首次获取有效头显位姿时，自动将实验台锚定在身前，面板与全屋天象同步对齐。转头时，实验台保持在原位。
+    2. 移动实验台。拖动台座前缘的发光 3D 把手即可移动整座实验台。换座或起身后，可在前缘快捷栏或「控制」面板一键「对齐身前」，也可在面板中以 5 cm 为单位微调高度和远近。
+    3. 双手空中合成。多指针手势支持双手各抓一颗元素球，在空中相碰即可合成，或等磁吸连线出现后松开任一手。也可直接从水、火、土、风四个基础发射座拖出元素。
+    4. 「眼追抓过来」。看向远处的球，捏住后向自己轻拉，球就会平稳滑到手边。原生 GazePinch 和 RayBasedPinch 将拉近位移放大至 2.5 倍，无需额外申请眼动追踪权限。
   review_notes: |-
     1. **一键看完主线。** 点台面前方操作栏或右窗下方的「30s 演示」。约 30 秒后，观察村落上空展开的星幕。点「回到实验台」恢复原进度，中途也能点「退出演示」。请退出演示后再手动试配。
     2. **试一次抓取与造岛。** 新档先取水，点选水球再点「投入世界」。重新取水和土，捏住一颗拖近另一颗，磁吸连线出现后松手。用得到的泥土再配一颗土，得到岛屿。把岛屿拖到核心，看到投入提示后松手。也可依次点两颗球合成，选中产物后点「投入世界」。
     3. **让雷电击中台座。** 确认「音效」已开。水 + 火 → 蒸汽，蒸汽 + 风 → 云，云 + 火 → 雷电。最后一对合成时即可看到闪电、听到雷声，无需投入。
     4. **让彩虹跨过岛屿。** 取两颗不同的火球。火 + 火 → 星辰，星辰 + 火 → 太阳，云 + 太阳 → 彩虹。上一步已消耗云，从左侧图鉴再取一颗即可。若尚未解锁云，先做雷电路线的前两步。合成时先看彩虹，随后可将彩虹投入世界，查看风景计数。
     5. **缩放微景。** 双手在世界核心上捏住，拉开放大，合拢缩小，松手结束。单指针可在右窗「控制」切换 0.8×、1.0× 或 1.3×。若面板已关闭，点前方操作栏「窗口」。
-
 build:
-  repo_url: "https://github.com/Grayon/GenesisLab"
-  repo_visibility: "public"
-  tech_stack: "android_spatial"
-  ai_tool: "Codex CLI"
-  ai_model: "GPT-6.3-Astra"
+  repo_url: https://github.com/Grayon/GenesisLab
+  repo_visibility: public
+  tech_stack: android_spatial
+  ai_tool: Codex CLI
+  ai_model: GPT-6.3-Astra
   features:
-    - "hand_tracking"
-    - "mixed_reality"
-    - "controller_support"
+    - hand_tracking
+    - mixed_reality
+    - controller_support
   teammates: []
