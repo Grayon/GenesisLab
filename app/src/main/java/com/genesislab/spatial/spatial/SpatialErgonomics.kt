@@ -37,8 +37,9 @@ internal const val CAROUSEL_TRACK_Y = 0.072f
 internal const val RECYCLE_CAPTURE_RADIUS = 0.13f
 internal val RECYCLE_BIN_LOCAL_VEC = Vec3(0.49f, 0.058f, 0.16f)
 internal const val SOLID_DISC_RADIUS = 0.36f
-internal const val ORB_MIN_ROOT_Y = REFERENCE_EYE_Y - 0.80f
-internal const val ORB_MAX_ROOT_Y = REFERENCE_EYE_Y + 0.45f
+internal const val ORB_MIN_LOCAL_Y_OUTSIDE = -0.06f
+internal const val ORB_MIN_LOCAL_Y_DISC = 0.042f
+internal const val ORB_MAX_LOCAL_Y = 0.52f
 internal const val ORB_MAX_ROOT_Z = -0.20f
 internal const val ORB_MAX_ROOT_X = 0.85f
 internal const val GAZE_FALLBACK_GLIDE_SECONDS = 0.18f
@@ -46,9 +47,9 @@ internal const val GAZE_HAND_REEL_RATE = 12f
 internal const val GAZE_HAND_REEL_MAX_SECONDS = 0.55f
 internal const val GAZE_HAND_ARRIVE_RADIUS = 0.05f
 internal const val GAZE_HAND_FORWARD_OFFSET = 0.15f
-internal const val GAZE_HAND_VERTICAL_LIFT = 0.02f
-internal const val GAZE_HAND_MIN_EYE_DIST = 0.42f
-internal const val GAZE_HAND_MAX_EYE_DIST = 0.96f
+internal const val GAZE_HAND_HORIZONTAL_GAIN = 1.15f
+internal const val REMOTE_RAY_SPIKE_LIMIT = 0.14f
+internal const val REMOTE_RAY_MAX_STEP = 0.05f
 internal const val GAZE_FALLBACK_Z = -0.52f
 internal const val FACE_RADIUS = 0.36f
 
@@ -69,6 +70,13 @@ internal data class AnchorPose(val head: Vec3, val yawRad: Float) {
 internal val FALLBACK_ANCHOR = AnchorPose(EYE_LOCAL, 0f)
 
 // Called directly by the tracking listener. Don't construct vectors for incoming samples.
+// Accepts any live head pose including head-level tracking origin (y ~ 0 m) for relative hand math.
+internal fun validRawHeadPose(
+    x: Float, y: Float, z: Float, qx: Float, qy: Float, qz: Float, qw: Float,
+): Boolean = x.isFinite() && y.isFinite() && z.isFinite() &&
+    qx.isFinite() && qy.isFinite() && qz.isFinite() && qw.isFinite() &&
+    ((x != 0f || y != 0f || z != 0f) || (qx != 0f || qy != 0f || qz != 0f))
+
 internal fun validHeadPose(
     x: Float, y: Float, z: Float, qx: Float, qy: Float, qz: Float, qw: Float,
 ): Boolean = x.isFinite() && y.isFinite() && z.isFinite() && (x != 0f || y != 0f || z != 0f) &&
@@ -98,9 +106,31 @@ internal fun rotateInverseYaw(delta: Vec3, yawRad: Float): Vec3 {
     return Vec3(c * delta.x - s * delta.z, delta.y, s * delta.x + c * delta.z)
 }
 
-/** Convert a world/stage-space point into root-local metres (pure JVM equivalent of root.convertPositionFrom). */
-internal fun worldPointToRootLocal(worldPoint: Vec3, anchor: AnchorPose): Vec3 =
-    rotateInverseYaw(worldPoint - anchor.rootPosition, anchor.yawRad)
+/**
+ * Convert a HandTrackingProvider position into genesis_root-local metres purely via shared
+ * TrackingDataSource head-relative delta. 100% invariant to floor-origin vs head-origin offsets.
+ */
+internal fun trackingHandToRootLocal(
+    handTrackingPos: Vec3,
+    headTrackingPos: Vec3?,
+    anchorYawRad: Float,
+): Vec3? {
+    if (headTrackingPos == null || !handTrackingPos.finite() || !headTrackingPos.finite()) return null
+    return EYE_LOCAL + rotateInverseYaw(handTrackingPos - headTrackingPos, anchorYawRad)
+}
+
+/**
+ * Guard remote (GazePinch / RayBasedPinch) pointer deltas after fallback glide settles:
+ * rejects single-event floor ray-slip spikes (> 14 cm) and caps per-event step to 5 cm.
+ */
+internal fun filterRemotePointerDelta(stageDelta: Vec3, rootDelta: Vec3): Vec3? {
+    if (!stageDelta.finite() || !rootDelta.finite()) return null
+    if (stageDelta.dot(stageDelta) > REMOTE_RAY_SPIKE_LIMIT * REMOTE_RAY_SPIKE_LIMIT) return null
+    val clampedY = rootDelta.y.coerceIn(-REMOTE_RAY_MAX_STEP, REMOTE_RAY_MAX_STEP)
+    val candidate = Vec3(rootDelta.x, clampedY, rootDelta.z)
+    val len = candidate.length()
+    return if (len > REMOTE_RAY_MAX_STEP) candidate * (REMOTE_RAY_MAX_STEP / len) else candidate
+}
 
 // Reserve room for the front halo and for the Dock ahead of the grip, even while scale eases.
 internal fun maxDeskOffsetZ(scale: Float): Float {
@@ -144,10 +174,10 @@ internal fun carouselSlotLocal(slot: Int, angleRad: Float = 0f): Vec3 {
 }
 
 /**
- * Clamp a dragged orb in desk-local metres while removing lower/depth air-walls outside the solid
- * workbench disc. Only enforces local.y >= 0.042f over the solid micro-world island/rim disc
- * (r <= 0.36 m); outside the disc allows natural seated lap/chest hand heights (root.y 0.85..2.10 m)
- * and close pull (root.z <= -0.20 m), still guarded by the 0.36 m eye exclusion sphere.
+ * Clamp a dragged orb in desk-local metres with a hard workbench elevation floor so no orb can
+ * ever drop to the floor: local.y >= 0.042 m over the solid micro-world island/rim disc
+ * (r <= 0.36 m), local.y >= -0.06 m outside the disc (at most 6.6 cm below tabletop, clear above
+ * handle & Dock), ceiling local.y <= 0.52 m, root.z <= -0.20 m, and 0.36 m eye exclusion sphere.
  */
 internal fun clampOrbPosition(local: Vec3, desk: Vec3, scale: Float): Vec3 {
     val rx = (desk.x + local.x * scale).coerceIn(-ORB_MAX_ROOT_X, ORB_MAX_ROOT_X)
@@ -155,11 +185,8 @@ internal fun clampOrbPosition(local: Vec3, desk: Vec3, scale: Float): Vec3 {
     val maxZFront = (ORB_MAX_ROOT_Z - desk.z) / scale
     val minZ = minOf(-0.46f, maxZFront)
     var z = local.z.coerceIn(minZ, maxZFront)
-    val ryBase = (desk.y + local.y * scale).coerceIn(ORB_MIN_ROOT_Y, ORB_MAX_ROOT_Y)
-    var y = (ryBase - desk.y) / scale
-    if (hypot(x, z) <= SOLID_DISC_RADIUS && y < 0.042f) {
-        y = 0.042f
-    }
+    val minLocalY = if (hypot(x, z) <= SOLID_DISC_RADIUS) ORB_MIN_LOCAL_Y_DISC else ORB_MIN_LOCAL_Y_OUTSIDE
+    var y = local.y.coerceIn(minLocalY, ORB_MAX_LOCAL_Y)
     fun applyFaceLimit() {
         val dy = desk.y + y * scale - REFERENCE_EYE_Y
         val radiusSquared = FACE_RADIUS * FACE_RADIUS - rx * rx - dy * dy
@@ -169,8 +196,8 @@ internal fun clampOrbPosition(local: Vec3, desk: Vec3, scale: Float): Vec3 {
         }
     }
     applyFaceLimit()
-    if (hypot(x, z) <= SOLID_DISC_RADIUS && y < 0.042f) {
-        y = 0.042f
+    if (hypot(x, z) <= SOLID_DISC_RADIUS && y < ORB_MIN_LOCAL_Y_DISC) {
+        y = ORB_MIN_LOCAL_Y_DISC
         applyFaceLimit()
     }
     return Vec3(x, y, z)
@@ -188,46 +215,52 @@ internal fun isValidTrackedHandRoot(handRoot: Vec3?): Boolean {
 }
 
 /**
- * Present a gaze-pulled orb ~15 cm in front of the pinching fingers (away from EYE_LOCAL) with a
- * gentle +2 cm vertical lift, keeping total distance from EYE_LOCAL in 0.42..0.96 m so passthrough
- * hands never occlude the 3D element model or living flame.
+ * Present a gaze-pulled orb ~15 cm horizontally ahead of the pinching fingers (XZ plane only,
+ * NEVER projecting downward along lap pitch) and clamp elevation into the comfortable
+ * workbench-to-chest sightline band (>= deskY - 0.04 m) so seated lap pinches stay above the rim.
  */
-internal fun presentInFrontOfHand(handRoot: Vec3): Vec3 {
-    val toHand = handRoot - EYE_LOCAL
-    val handLen = toHand.length()
-    val handDir = if (handLen > 0.001f) toHand * (1f / handLen) else Vec3(0f, 0f, -1f)
-    val flatLen = hypot(toHand.x, toHand.z)
-    val flatForward = if (flatLen > 0.001f) Vec3(toHand.x / flatLen, 0f, toHand.z / flatLen) else Vec3(0f, 0f, -1f)
-    val blended = handDir * 0.72f + flatForward * 0.28f
-    val blendedLen = blended.length()
-    val dir = if (blendedLen > 0.001f) blended * (1f / blendedLen) else Vec3(0f, 0f, -1f)
-    val raw = Vec3(
-        handRoot.x + dir.x * GAZE_HAND_FORWARD_OFFSET,
-        handRoot.y + dir.y * GAZE_HAND_FORWARD_OFFSET + GAZE_HAND_VERTICAL_LIFT,
-        handRoot.z + dir.z * GAZE_HAND_FORWARD_OFFSET,
-    )
-    val fromEye = raw - EYE_LOCAL
-    val dist = fromEye.length()
-    return when {
-        dist < 0.001f -> Vec3(0f, EYE_LOCAL.y - 0.24f, -GAZE_HAND_MIN_EYE_DIST)
-        dist < GAZE_HAND_MIN_EYE_DIST -> EYE_LOCAL + fromEye * (GAZE_HAND_MIN_EYE_DIST / dist)
-        dist > GAZE_HAND_MAX_EYE_DIST -> EYE_LOCAL + fromEye * (GAZE_HAND_MAX_EYE_DIST / dist)
-        else -> raw
+internal fun presentInFrontOfHand(handRoot: Vec3, deskY: Float = BASE_DESK_Y): Vec3 {
+    val flatLen = hypot(handRoot.x, handRoot.z)
+    val flatForward = if (flatLen > 0.001f) Vec3(handRoot.x / flatLen, 0f, handRoot.z / flatLen) else Vec3(0f, 0f, -1f)
+    var rawX = handRoot.x + flatForward.x * GAZE_HAND_FORWARD_OFFSET
+    var rawZ = handRoot.z + flatForward.z * GAZE_HAND_FORWARD_OFFSET
+    val horizDist = hypot(rawX, rawZ)
+    if (horizDist < 0.001f) {
+        rawX = 0f
+        rawZ = -0.40f
+    } else if (horizDist < 0.40f) {
+        val k = 0.40f / horizDist
+        rawX *= k
+        rawZ *= k
+    } else if (horizDist > 0.88f) {
+        val k = 0.88f / horizDist
+        rawX *= k
+        rawZ *= k
     }
+    if (rawZ > -0.28f) rawZ = -0.28f
+    val minSightY = maxOf(deskY - 0.04f, EYE_LOCAL.y - 0.36f)
+    val maxSightY = maxOf(minSightY, minOf(deskY + 0.42f, EYE_LOCAL.y + 0.10f))
+    val rawY = (handRoot.y + 0.04f).coerceIn(minSightY, maxSightY)
+    return Vec3(rawX, rawY, rawZ)
 }
 
 /**
  * Resolve the root-local target for a promoted GazePinch / RayBasedPinch pull-to-hand.
- * Uses presentInFrontOfHand(handRoot) when inside the comfortable front cone, otherwise
- * falls back to a safe lower-chest zone (never EYE_LOCAL and never behind the user).
+ * Uses presentInFrontOfHand(handRoot, deskY) when inside the comfortable front cone, otherwise
+ * falls back to a safe workbench/chest sightline zone (never EYE_LOCAL and never on the floor).
  */
-internal fun resolveGazeHandTarget(handRoot: Vec3?, startOrbRoot: Vec3): GazeHandTarget {
+internal fun resolveGazeHandTarget(
+    handRoot: Vec3?,
+    startOrbRoot: Vec3,
+    deskY: Float = BASE_DESK_Y,
+): GazeHandTarget {
     if (isValidTrackedHandRoot(handRoot)) {
-        return GazeHandTarget(presentInFrontOfHand(checkNotNull(handRoot)), fromTrackedHand = true)
+        return GazeHandTarget(presentInFrontOfHand(checkNotNull(handRoot), deskY), fromTrackedHand = true)
     }
+    val minFallbackY = maxOf(deskY - 0.04f, 0.95f)
     val fallback = Vec3(
         startOrbRoot.x.coerceIn(-0.18f, 0.18f),
-        (EYE_LOCAL.y - 0.24f).coerceIn(0.95f, 1.48f),
+        (EYE_LOCAL.y - 0.24f).coerceIn(minFallbackY, maxOf(minFallbackY, 1.48f)),
         GAZE_FALLBACK_Z,
     )
     return GazeHandTarget(fallback, fromTrackedHand = false)
@@ -235,13 +268,17 @@ internal fun resolveGazeHandTarget(handRoot: Vec3?, startOrbRoot: Vec3): GazeHan
 
 /**
  * Drives a promoted GazePinch / RayBasedPinch grab:
- * - When a live tracked pinching hand is available: reels the orb smoothly to presentInFrontOfHand(hand)
- *   (1 - exp(-12 * dt), arrival <= 5 cm or 0.55 s), then follows live hand deltas 1:1 so
- *   eye saccades never yank the held orb.
+ * - When a live tracked pinching hand is available: reels the orb smoothly to presentInFrontOfHand(hand, deskY)
+ *   (1 - exp(-12 * dt), arrival <= 5 cm or 0.55 s), then follows live hand deltas (1.15x comfortable XZ gain,
+ *   1:1 Y) so eye saccades never yank the held orb.
  * - When no tracked hand is available (emulator / permission denied / hand out of cameras):
- *   glides smoothly over 0.18 s to the lower-chest fallback zone while preserving pointer deltas.
+ *   glides smoothly over 0.18 s to the safe chest sightline fallback zone while blocking floor ray-slip spikes.
  */
-internal class GazePullMotion(startOrbRoot: Vec3, initialTarget: GazeHandTarget) {
+internal class GazePullMotion(
+    startOrbRoot: Vec3,
+    initialTarget: GazeHandTarget,
+    private val initialDeskY: Float = BASE_DESK_Y,
+) {
     private val fallbackStart = startOrbRoot
     private val fallbackTarget = initialTarget.target
     private var elapsed = 0f
@@ -252,11 +289,14 @@ internal class GazePullMotion(startOrbRoot: Vec3, initialTarget: GazeHandTarget)
     private var arrivedAtHand = false
     private var lastHandRoot: Vec3? = null
 
-    fun step(orbRoot: Vec3, liveHandRoot: Vec3?, dt: Float): Vec3? {
+    val isSettled: Boolean
+        get() = if (usingTrackedHand) arrivedAtHand else (everUsedTrackedHand || lastFallbackFraction >= 1f)
+
+    fun step(orbRoot: Vec3, liveHandRoot: Vec3?, dt: Float, deskY: Float = initialDeskY): Vec3? {
         if (dt <= 0f) return null
         if (isValidTrackedHandRoot(liveHandRoot)) {
             val hand = checkNotNull(liveHandRoot)
-            val target = presentInFrontOfHand(hand)
+            val target = presentInFrontOfHand(hand, deskY)
             if (!usingTrackedHand) {
                 usingTrackedHand = true
                 if (!everUsedTrackedHand) {
@@ -285,10 +325,15 @@ internal class GazePullMotion(startOrbRoot: Vec3, initialTarget: GazeHandTarget)
             val prev = lastHandRoot ?: hand
             lastHandRoot = hand
             val handDelta = hand - prev
-            return if (handDelta.dot(handDelta) > 0f) handDelta else null
+            if (handDelta.dot(handDelta) <= 0f) return null
+            return Vec3(
+                handDelta.x * GAZE_HAND_HORIZONTAL_GAIN,
+                handDelta.y,
+                handDelta.z * GAZE_HAND_HORIZONTAL_GAIN,
+            )
         }
 
-        // No valid live hand pose: allow pointer deltas; only run initial fallback glide if never tracked.
+        // No valid live hand pose: allow guarded pointer deltas; only run initial fallback glide if never tracked.
         usingTrackedHand = false
         lastHandRoot = null
         if (everUsedTrackedHand || lastFallbackFraction >= 1f) return null

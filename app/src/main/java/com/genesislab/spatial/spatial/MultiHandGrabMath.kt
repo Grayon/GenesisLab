@@ -6,6 +6,8 @@ private const val CONTACT = 0.068f
 internal const val DIRECT_GRAB_SLOP = 0.016f
 internal const val REMOTE_GRAB_SLOP = 0.018f
 internal const val TAP_MAX_DURATION_MS = 340L
+internal const val REMOTE_TAP_MAX_DURATION_MS = 250L
+internal const val REMOTE_HOLD_PROMOTE_MS = 240L
 internal const val RELEASE_COOLDOWN_MS = 180L
 
 internal fun crossesGrabSlop(displacement: Vec3, remote: Boolean): Boolean {
@@ -13,8 +15,23 @@ internal fun crossesGrabSlop(displacement: Vec3, remote: Boolean): Boolean {
     return displacement.dot(displacement) > slop * slop
 }
 
-internal fun isTapRelease(active: Boolean, sawPinch: Boolean, durationMs: Long): Boolean =
-    !active && sawPinch && durationMs in 1L..TAP_MAX_DURATION_MS
+internal fun isTapRelease(
+    active: Boolean,
+    sawPinch: Boolean,
+    durationMs: Long,
+    remote: Boolean = false,
+): Boolean {
+    val maxMs = if (remote) REMOTE_TAP_MAX_DURATION_MS else TAP_MAX_DURATION_MS
+    return !active && sawPinch && durationMs in 1L..maxMs
+}
+
+internal fun shouldAutoPromoteRemoteHold(
+    active: Boolean,
+    sawPinch: Boolean,
+    remote: Boolean,
+    holdTargetEligible: Boolean,
+    heldMs: Long,
+): Boolean = !active && sawPinch && remote && holdTargetEligible && heldMs >= REMOTE_HOLD_PROMOTE_MS
 
 internal fun isInReleaseCooldown(nowMs: Long, cooldownUntilMs: Long): Boolean =
     nowMs < cooldownUntilMs

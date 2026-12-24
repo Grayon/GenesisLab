@@ -231,31 +231,56 @@ class SpatialErgonomicsTest {
         assertFalse(isInReleaseCooldown(5180L, cooldownUntil))
     }
 
-    @Test fun resolveGazeHandTargetPresents15CmInFrontOfHandAndFallsBackToLowerChest() {
+    @Test fun trackingHandToRootLocalIsOriginInvariantAcrossStandingSeatedAndHeadOrigin() {
+        val relOffset = Vec3(0.16f, -0.30f, -0.38f)
+        for (headY in listOf(1.65f, 1.08f, 0.02f, -0.35f)) {
+            val head = Vec3(0.12f, headY, -0.05f)
+            val hand = head + relOffset
+            val mapped = checkNotNull(trackingHandToRootLocal(hand, head, 0f))
+            close(Vec3(0.16f, 1.35f, -0.38f), mapped)
+            assertTrue(isValidTrackedHandRoot(mapped))
+            assertTrue(validRawHeadPose(head.x, head.y, head.z, 0f, 0f, 0f, 1f))
+        }
+        // Yaw rotation maps world-space head-to-hand offset cleanly into genesis_root axes.
+        val yaw = radians(90)
+        val rotatedHead = Vec3(0f, 0.02f, 0f)
+        val rotatedHand = Vec3(-0.38f, -0.28f, -0.16f) // 38 cm forward along -X, 16 cm right along -Z when facing -X (yaw +90)
+        val mappedYaw = checkNotNull(trackingHandToRootLocal(rotatedHand, rotatedHead, yaw))
+        close(Vec3(0.16f, 1.35f, -0.38f), mappedYaw)
+        assertNull(trackingHandToRootLocal(Vec3(0f, 1f, -0.4f), null, 0f))
+    }
+
+    @Test fun resolveGazeHandTargetPresentsHorizontallyAtSightlineAndProtectsSeatedLapPinch() {
         val startOrb = Vec3(0.30f, 1.35f, -0.95f)
-        // Valid hand inside widened front cone (-0.98..-0.16 Z, y in EYE-0.80..EYE+0.22, |x|<=0.72, >=18 cm from eye).
+        // Normal hand inside front cone: presented ~15 cm horizontally ahead at comfortable sightline.
         val validHand = Vec3(0.18f, 1.32f, -0.45f)
-        val presented = presentInFrontOfHand(validHand)
-        val resolved = resolveGazeHandTarget(validHand, startOrb)
+        val presented = presentInFrontOfHand(validHand, desk.y)
+        val resolved = resolveGazeHandTarget(validHand, startOrb, desk.y)
         assertTrue(resolved.fromTrackedHand)
         close(presented, resolved.target)
-        // Target sits ~15 cm ahead of hand (away from eye) with +2 cm vertical lift and >= 0.42 m from EYE_LOCAL.
-        val offsetDist = (presented - validHand).length()
-        assertTrue("Expected ~15 cm hand-front presentation offset, got $offsetDist", offsetDist in 0.13f..0.18f)
-        assertTrue("Expected target further from eye than hand", (presented - EYE_LOCAL).length() > (validHand - EYE_LOCAL).length())
-        assertTrue("Expected target >= 0.42 m from eye", (presented - EYE_LOCAL).length() >= GAZE_HAND_MIN_EYE_DIST - 0.0001f)
-        assertTrue("Expected target <= 0.96 m from eye", (presented - EYE_LOCAL).length() <= GAZE_HAND_MAX_EYE_DIST + 0.0001f)
+        val horizOffset = sqrt((presented.x - validHand.x) * (presented.x - validHand.x) +
+            (presented.z - validHand.z) * (presented.z - validHand.z))
+        assertTrue("Expected ~15 cm horizontal hand-front offset, got $horizOffset", horizOffset in 0.14f..0.16f)
+        assertTrue("Expected target >= deskY - 0.04 m", presented.y >= desk.y - 0.04f - 0.0001f)
+        assertTrue("Expected horizontal eye distance >= 0.40 m", sqrt(presented.x * presented.x + presented.z * presented.z) >= 0.3999f)
 
-        // Very close valid seated hand still keeps presented orb >= 0.42 m from EYE_LOCAL.
+        // Seated lap pinch (65 cm below head): presents horizontally ahead at >= desk.y - 0.04 m (1.33 m), NEVER plunging down!
+        val lapHead = Vec3(0f, 1.08f, 0f)
+        val lapHand = lapHead + Vec3(0.16f, -0.65f, -0.34f)
+        val lapRoot = checkNotNull(trackingHandToRootLocal(lapHand, lapHead, 0f))
+        assertTrue(isValidTrackedHandRoot(lapRoot))
+        val lapResolved = resolveGazeHandTarget(lapRoot, startOrb, desk.y)
+        assertTrue(lapResolved.fromTrackedHand)
+        assertTrue("Seated lap pinch must stay >= desk.y - 0.04f (1.33f), got ${lapResolved.target.y}",
+            lapResolved.target.y >= desk.y - 0.04f - 0.0001f)
+        assertTrue("Seated lap pinch must project horizontally forward", lapResolved.target.z < lapRoot.z)
+
+        // Very close valid hand still enforces >= 0.40 m horizontal eye clearance and z <= -0.28 m.
         val closeHand = Vec3(0.05f, 1.48f, -0.20f)
         assertTrue(isValidTrackedHandRoot(closeHand))
-        val closePresented = presentInFrontOfHand(closeHand)
-        assertTrue((closePresented - EYE_LOCAL).length() >= GAZE_HAND_MIN_EYE_DIST - 0.0001f)
-
-        // Natural low seated lap/chest hand is accepted by widened isValidTrackedHandRoot.
-        val lowSeatedHand = Vec3(-0.22f, 0.92f, -0.42f)
-        assertTrue(isValidTrackedHandRoot(lowSeatedHand))
-        assertTrue(resolveGazeHandTarget(lowSeatedHand, startOrb).fromTrackedHand)
+        val closePresented = presentInFrontOfHand(closeHand, desk.y)
+        assertTrue(sqrt(closePresented.x * closePresented.x + closePresented.z * closePresented.z) >= 0.3999f)
+        assertTrue(closePresented.z <= -0.28f + 0.0001f)
 
         // Null / zero / behind-user / too-close-to-eye / too-far / out-of-cone hands all fall back safely.
         val invalidHands = listOf(
@@ -272,92 +297,119 @@ class SpatialErgonomicsTest {
             Vec3(Float.NaN, 1.40f, -0.45f),
         )
         for (bad in invalidHands) {
-            val fb = resolveGazeHandTarget(bad, startOrb)
+            val fb = resolveGazeHandTarget(bad, startOrb, desk.y)
             assertFalse("Expected fallback for $bad", fb.fromTrackedHand)
             close(Vec3(0.18f, 1.41f, GAZE_FALLBACK_Z), fb.target)
             assertTrue(fb.target.z <= -0.20f)
-            assertTrue(fb.target.y < EYE_LOCAL.y - 0.20f)
+            assertTrue(fb.target.y >= desk.y - 0.04f)
             assertTrue((fb.target - EYE_LOCAL).length() >= 0.36f)
         }
     }
 
-    @Test fun gazePullMotionReelsToInFrontOfHandThenFollowsOneToOne() {
+    @Test fun gazePullMotionReelsToInFrontOfHandThenFollowsWithComfortableHorizontalGain() {
         val startOrb = Vec3(-0.20f, 1.36f, -1.00f)
         var hand = Vec3(0.16f, 1.34f, -0.46f)
-        val expectedPresented = presentInFrontOfHand(hand)
-        val initial = resolveGazeHandTarget(hand, startOrb)
+        val expectedPresented = presentInFrontOfHand(hand, desk.y)
+        val initial = resolveGazeHandTarget(hand, startOrb, desk.y)
         assertTrue(initial.fromTrackedHand)
         close(expectedPresented, initial.target)
-        val motion = GazePullMotion(startOrb, initial)
+        val motion = GazePullMotion(startOrb, initial, desk.y)
         assertTrue(motion.usingTrackedHand)
+        assertFalse(motion.isSettled)
 
         var orb = startOrb
         // Reel toward presentInFrontOfHand(hand) over ~0.3s
         repeat(15) {
-            motion.step(orb, hand, 0.02f)?.let { orb += it }
+            motion.step(orb, hand, 0.02f, desk.y)?.let { orb += it }
         }
         assertTrue("Orb should arrive near presented target, dist=${(expectedPresented - orb).length()}",
             (expectedPresented - orb).length() <= GAZE_HAND_ARRIVE_RADIUS + 0.01f)
 
-        // Ensure arrival finishes within arrive radius of presented point and then follows live hand deltas 1:1.
+        // Ensure arrival settles within arrive radius and then follows hand deltas (1.15x XZ, 1:1 Y).
         repeat(20) {
-            motion.step(orb, hand, 0.02f)?.let { orb += it }
+            motion.step(orb, hand, 0.02f, desk.y)?.let { orb += it }
         }
+        assertTrue(motion.isSettled)
         assertTrue("Orb should settle within arrive radius of presented point, dist=${(expectedPresented - orb).length()}",
             (expectedPresented - orb).length() <= GAZE_HAND_ARRIVE_RADIUS + 0.001f)
         val before = orb
         hand = hand + Vec3(0.06f, -0.02f, 0.03f)
-        val followDelta = checkNotNull(motion.step(orb, hand, 0.02f))
-        close(Vec3(0.06f, -0.02f, 0.03f), followDelta)
+        val followDelta = checkNotNull(motion.step(orb, hand, 0.02f, desk.y))
+        val expectedDelta = Vec3(0.06f * GAZE_HAND_HORIZONTAL_GAIN, -0.02f, 0.03f * GAZE_HAND_HORIZONTAL_GAIN)
+        close(expectedDelta, followDelta)
         orb += followDelta
-        close(before + Vec3(0.06f, -0.02f, 0.03f), orb)
+        close(before + expectedDelta, orb)
 
         // Brief hand tracking dropout mid-grab holds steady (no fallback jump) and resumes cleanly.
-        assertNull(motion.step(orb, null, 0.02f))
+        assertNull(motion.step(orb, null, 0.02f, desk.y))
         assertFalse(motion.usingTrackedHand)
-        assertNull(motion.step(orb, hand, 0.02f))
+        assertTrue(motion.isSettled)
+        assertNull(motion.step(orb, hand, 0.02f, desk.y))
         assertTrue(motion.usingTrackedHand)
         hand = hand + Vec3(-0.03f, 0.01f, 0f)
-        close(Vec3(-0.03f, 0.01f, 0f), checkNotNull(motion.step(orb, hand, 0.02f)))
+        close(Vec3(-0.03f * GAZE_HAND_HORIZONTAL_GAIN, 0.01f, 0f), checkNotNull(motion.step(orb, hand, 0.02f, desk.y)))
     }
 
-    @Test fun gazePullFallbackGlidesSmoothlyToLowerChestIn180ms() {
+    @Test fun gazePullFallbackGlidesSmoothlyToLowerChestIn180msAndBlocksRaySlipSpikes() {
         val startOrb = Vec3(-0.35f, 1.36f, -1.05f)
-        val initial = resolveGazeHandTarget(null, startOrb)
+        val initial = resolveGazeHandTarget(null, startOrb, desk.y)
         assertFalse(initial.fromTrackedHand)
-        val motion = GazePullMotion(startOrb, initial)
+        val motion = GazePullMotion(startOrb, initial, desk.y)
         assertFalse(motion.usingTrackedHand)
+        assertFalse(motion.isSettled)
 
         var orb = startOrb
         repeat(9) {
-            motion.step(orb, null, 0.02f)?.let { orb += it }
+            motion.step(orb, null, 0.02f, desk.y)?.let { orb += it }
         }
+        assertTrue(motion.isSettled)
         close(initial.target, orb)
         // After 0.18 s glide completes, no further automatic displacement occurs.
-        assertNull(motion.step(orb, null, 0.02f))
+        assertNull(motion.step(orb, null, 0.02f, desk.y))
+
+        // Ray-slip floor spike (> 14 cm) is rejected; gentle delta is clamped to <= 5 cm.
+        assertNull(filterRemotePointerDelta(Vec3(0f, -0.80f, -0.20f), Vec3(0f, -0.80f, -0.20f)))
+        val gentle = checkNotNull(filterRemotePointerDelta(Vec3(0.02f, -0.01f, 0.01f), Vec3(0.02f, -0.01f, 0.01f)))
+        close(Vec3(0.02f, -0.01f, 0.01f), gentle)
+        val capped = checkNotNull(filterRemotePointerDelta(Vec3(0.09f, -0.09f, 0f), Vec3(0.09f, -0.09f, 0f)))
+        assertTrue(capped.length() <= REMOTE_RAY_MAX_STEP + 0.0001f)
     }
 
-    @Test fun clampOrbPositionAllowsLowSeatedAndClosePullOutsideDiscWhileProtectingDiscAndFace() {
-        // Outside 0.36 m solid island disc: low seated hand height (root.y = 1.15 m) & close pull (root.z = -0.38 m) pass without air-wall.
-        val lowCloseRoot = Vec3(0.14f, 1.15f, -0.38f)
-        val lowCloseLocal = (lowCloseRoot - desk) * (1f / BASE_SCALE)
-        val clampedLowClose = clampOrbPosition(lowCloseLocal, desk, BASE_SCALE)
-        val actualRoot = desk + clampedLowClose * BASE_SCALE
-        close(lowCloseRoot, actualRoot)
+    @Test fun stationaryRemoteHoldAutoPromotesAt240MsWhileQuickGazeTapStaysTap() {
+        // Quick gaze tap (< 240 ms) does not auto-promote and triggers tap on release.
+        assertFalse(shouldAutoPromoteRemoteHold(active = false, sawPinch = true, remote = true, holdTargetEligible = true, heldMs = 239L))
+        assertTrue(isTapRelease(active = false, sawPinch = true, durationMs = 180L, remote = true))
+        assertTrue(isTapRelease(active = false, sawPinch = true, durationMs = REMOTE_TAP_MAX_DURATION_MS, remote = true))
+        assertFalse(isTapRelease(active = false, sawPinch = true, durationMs = REMOTE_TAP_MAX_DURATION_MS + 1L, remote = true))
 
-        // Even at 0.8x scale with desk pushed back, close pull to root.z = -0.38 m & root.y = 1.15 m is unobstructed.
+        // Stationary remote hold >= 240 ms on orb/emitter auto-promotes; never on world.core/moveHandle or DirectPinch.
+        assertTrue(shouldAutoPromoteRemoteHold(active = false, sawPinch = true, remote = true, holdTargetEligible = true, heldMs = REMOTE_HOLD_PROMOTE_MS))
+        assertFalse(shouldAutoPromoteRemoteHold(active = false, sawPinch = true, remote = true, holdTargetEligible = false, heldMs = 300L))
+        assertFalse(shouldAutoPromoteRemoteHold(active = false, sawPinch = true, remote = false, holdTargetEligible = true, heldMs = 300L))
+        assertFalse(shouldAutoPromoteRemoteHold(active = false, sawPinch = false, remote = true, holdTargetEligible = true, heldMs = 300L))
+        assertFalse(shouldAutoPromoteRemoteHold(active = true, sawPinch = true, remote = true, holdTargetEligible = true, heldMs = 300L))
+    }
+
+    @Test fun clampOrbPositionEnforcesWorkbenchFloorOutsideAndOverDiscPlusFaceClearance() {
+        // Huge downward delta outside the 0.36 m solid disc NEVER drops below local.y = -0.06 m (no floor drop!).
+        val floorDropOutside = clampOrbPosition(Vec3(0.20f, -1.5f, 0.55f), desk, BASE_SCALE)
+        close(ORB_MIN_LOCAL_Y_OUTSIDE, floorDropOutside.y)
+        assertTrue((desk + floorDropOutside * BASE_SCALE).y >= desk.y + ORB_MIN_LOCAL_Y_OUTSIDE * BASE_SCALE - 0.0001f)
+
+        // Huge downward delta over the 0.36 m solid island/rim disc NEVER drops below local.y = 0.042 m.
+        val floorDropOverDisc = clampOrbPosition(Vec3(0.15f, -1.5f, 0.12f), desk, BASE_SCALE)
+        close(ORB_MIN_LOCAL_Y_DISC, floorDropOverDisc.y)
+        close(0.15f, floorDropOverDisc.x)
+        close(0.12f, floorDropOverDisc.z)
+
+        // Close pull at tabletop height outside disc works even at 0.8x scale with pushed-back desk.
         val pushedBackDesk = Vec3(0f, BASE_DESK_Y, BASE_DESK_Z - 0.35f)
         val smallScale = BASE_SCALE * 0.8f
-        val pushedLocal = (lowCloseRoot - pushedBackDesk) * (1f / smallScale)
-        close(lowCloseRoot, pushedBackDesk + clampOrbPosition(pushedLocal, pushedBackDesk, smallScale) * smallScale)
+        val closeTableRoot = Vec3(0.14f, BASE_DESK_Y, -0.38f)
+        val closeTableLocal = (closeTableRoot - pushedBackDesk) * (1f / smallScale)
+        close(closeTableRoot, pushedBackDesk + clampOrbPosition(closeTableLocal, pushedBackDesk, smallScale) * smallScale)
 
-        // Over the solid micro-world island/rim disc (r <= 0.36 m): local.y is clamped to >= 0.042 m.
-        val overDisc = clampOrbPosition(Vec3(0.15f, -0.12f, 0.12f), desk, BASE_SCALE)
-        close(0.042f, overDisc.y)
-        close(0.15f, overDisc.x)
-        close(0.12f, overDisc.z)
-
-        // Eye exclusion sphere and root-space outer bounds survive scale, offsets, and large overshoot.
+        // Eye exclusion sphere and workbench ceiling / outer bounds survive scale, offsets, and large overshoot.
         for (scale in listOf(0.792f, 1.1f, 1.562f)) {
             val shifted = Vec3(0.21f, 1.25f, -0.66f)
             val local = Vec3(-0.21f / scale, 0.4f / scale, 2f)
@@ -367,7 +419,7 @@ class SpatialErgonomicsTest {
             assertTrue(root.z < 0f)
             val side = clampOrbPosition(Vec3(5f, 5f, 5f), shifted, scale)
             val sideRoot = shifted + side * scale
-            close(Vec3(ORB_MAX_ROOT_X, ORB_MAX_ROOT_Y, ORB_MAX_ROOT_Z), sideRoot)
+            close(Vec3(ORB_MAX_ROOT_X, shifted.y + ORB_MAX_LOCAL_Y * scale, ORB_MAX_ROOT_Z), sideRoot)
         }
     }
 
